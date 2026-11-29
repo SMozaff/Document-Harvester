@@ -285,7 +285,12 @@ mod tests {
         "win-x64"
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn bundled_library_platform_directory() -> &'static str {
+        "linux-arm64"
+    }
+
+    #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
     fn bundled_library_platform_directory() -> &'static str {
         "linux-x64"
     }
