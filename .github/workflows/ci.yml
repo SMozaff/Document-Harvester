@@ -20,11 +20,29 @@ jobs:
       matrix:
         # Match the Linux release packaging baseline; Windows remains on the
         # current hosted runner.
-        os: [ubuntu-22.04, windows-latest]
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Fetch pinned ARM64 PDFium
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        env:
+          PDFIUM_SHA256: 8b8818f2ec57d1b213d952ca6d7f0ffeca9d0110487d0e20ad83ba918bc92efa
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/pdfium-linux-arm64.tgz"
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8125/pdfium-linux-arm64.tgz \
+            -o "${archive}"
+          echo "${PDFIUM_SHA256}  ${archive}" | sha256sum --check
+          unpack="${RUNNER_TEMP}/pdfium-linux-arm64"
+          mkdir -p "${unpack}" vendor/pdfium/linux-arm64
+          tar -xzf "${archive}" -C "${unpack}"
+          install -m 0644 "${unpack}/lib/libpdfium.so" vendor/pdfium/linux-arm64/libpdfium.so
+          install -m 0644 "${unpack}/LICENSE" vendor/pdfium/linux-arm64/LICENSE
+          cp -a "${unpack}/licenses" vendor/pdfium/linux-arm64/licenses
 
       - name: Install Linux GUI build dependencies
         if: runner.os == 'Linux'
@@ -79,7 +97,7 @@ jobs:
       - name: Upload tested application and PDFium artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: s1-build-${{ runner.os }}
+          name: s1-build-${{ runner.os }}-${{ runner.arch }}
           path: |
             target/release/dh-app*
             target/release/libpdfium.so
@@ -90,7 +108,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: s1-workbook
+          name: s1-workbook-${{ runner.arch }}
           path: ${{ runner.temp }}/s1-empty-project.xlsx
           if-no-files-found: error
 
@@ -100,7 +118,7 @@ jobs:
       - name: Upload host dependency tree
         uses: actions/upload-artifact@v4
         with:
-          name: phase0-dependency-tree-${{ runner.os }}
+          name: phase0-dependency-tree-${{ runner.os }}-${{ runner.arch }}
           path: phase0-cargo-tree.txt
           if-no-files-found: error
 
@@ -108,6 +126,6 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: phase0-cargo-lock
+          name: phase0-cargo-lock-${{ runner.arch }}
           path: Cargo.lock
           if-no-files-found: error
