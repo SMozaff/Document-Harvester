@@ -318,8 +318,8 @@ impl ProjectStore {
     /// Committed capture history with destination row ranges.
     ///
     /// The destination range is the half-open workbook row range `[start, end)`
-    /// allocated to the capture; captures append below the previous one with no
-    /// separator row.
+    /// allocated to the capture. The first capture starts at row 0 (`A1`) and
+    /// each later capture starts one blank row below the previous one (D23).
     pub fn capture_history(&self, project_id: &str) -> Result<Vec<CaptureHistoryEntry>> {
         let captures = self.capture_list(project_id)?;
         let spans = dh_writer::capture_row_spans(&captures);
@@ -1203,8 +1203,8 @@ mod tests {
                 history[1].destination_start_row,
                 history[1].destination_end_row
             ),
-            (2, 3),
-            "second capture appends directly below with no separator row"
+            (3, 4),
+            "second capture starts one blank row below the first (D23)"
         );
         assert_eq!(history[1].capture.source_pdf_sha256, "source-sha-2");
         assert_eq!(history[1].capture.page, 2);
@@ -1416,7 +1416,7 @@ mod tests {
             Some("Alpha".to_string())
         );
         assert_eq!(
-            cell_text(&record.workbook_path, 1, 0),
+            cell_text(&record.workbook_path, 2, 0),
             Some("Beta".to_string())
         );
         let history = store.capture_history(&record.id).expect("read history");
@@ -1426,7 +1426,7 @@ mod tests {
                 history[1].destination_start_row,
                 history[1].destination_end_row
             ),
-            (1, 2),
+            (2, 3),
             "history matches the workbook row occupied by the recovered capture"
         );
 
@@ -1531,7 +1531,7 @@ mod tests {
         commit(&store, &record, std::slice::from_ref(&capture_a));
         commit(&store, &record, &[capture_a.clone(), capture_b.clone()]);
         assert_eq!(
-            cell_text(&record.workbook_path, 1, 0),
+            cell_text(&record.workbook_path, 2, 0),
             Some("Beta".to_string())
         );
 
@@ -1725,7 +1725,7 @@ mod tests {
             Some("Alpha".to_string())
         );
         assert_eq!(
-            cell_text(&record.workbook_path, 1, 0),
+            cell_text(&record.workbook_path, 2, 0),
             Some("Beta".to_string()),
             "independent calamine oracle sees the recovered capture in the workbook"
         );
@@ -1736,7 +1736,7 @@ mod tests {
                 history[1].destination_start_row,
                 history[1].destination_end_row
             ),
-            (1, 2),
+            (2, 3),
             "history destination range matches the workbook row"
         );
         assert_eq!(
@@ -1861,7 +1861,7 @@ mod tests {
             "launch restore runs recovery through the same open entry point"
         );
         assert_eq!(
-            cell_text(&created.workbook_path, 1, 0),
+            cell_text(&created.workbook_path, 2, 0),
             Some("Beta".to_string()),
             "independent calamine oracle sees the restored workbook"
         );

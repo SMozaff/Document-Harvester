@@ -63,7 +63,7 @@ Show an extraction preview and any warnings
 User approves this one selection
         |
         v
-Append directly below the previous extracted content
+Append one blank row below the previous extracted content (D23)
         |
         v
 Return to the PDF viewer for the next selection
@@ -86,7 +86,7 @@ The following requirements come directly from the owner's workflow instructions 
 | MVP-05 | Automatic cell reconstruction | The application identifies the rows, columns, and cells inside the selected area; the user does not draw every cell manually. |
 | MVP-06 | Preview before approval | The user sees what the application intends to insert before it is committed to the workbook. |
 | MVP-07 | Approval commits the selection | An approved selection is inserted into the project's workbook automatically. |
-| MVP-08 | Append at the next available row | New content goes immediately below the previous content. There is no additional separator row between separate approved selections. |
+| MVP-08 | Append at the next available row | The first capture starts at `A1`. New content starts one blank row below the previous content (D23, owner-approved 29 November 2026; supersedes the earlier no-separator rule). |
 | MVP-09 | Repeat in the same workbook | Later selections, including selections from other imported PDFs, are added to the same project workbook. |
 | MVP-10 | No template or forced schema | The application does not require all selected tables to have the same number or meaning of columns. |
 | MVP-11 | User controls layout consistency | The user chooses which tables to collect and is responsible for ensuring their columns line up as intended. |

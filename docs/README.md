@@ -23,7 +23,7 @@ This directory contains the current MVP requirements, implementation plan, archi
 
 - Offline-first desktop application for Linux and Windows.
 - Digital PDFs only in the current MVP. Image-only/scanned pages are reported as unsupported; OCR is not silently invoked.
-- One workbook per project; approved captures are intended to append directly below prior captures.
+- One workbook per project; approved captures start at `A1` and each later capture starts one blank row below the previous one (D23).
 - Private project/capture state belongs in OS application data, not beside or inside the workbook.
 - Unassignable readable text must be surfaced with coordinates and a reason; no silent loss.
 
