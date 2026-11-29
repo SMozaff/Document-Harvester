@@ -34,8 +34,15 @@ export component ViewerPanel inherits VerticalBox {
 
     // Aliases to the viewport rectangle, read by dh-app when it computes the
     // fit zoom and the render size through PageTransform.
-    in-out property <length> viewport-width <=> viewport.width;
-    in-out property <length> viewport-height <=> viewport.height;
+    out property <length> viewport-width: viewport.width;
+    out property <length> viewport-height: viewport.height;
+    callback viewport-size-changed(length, length);
+    changed viewport-width => {
+        root.viewport-size-changed(root.viewport-width, root.viewport-height);
+    }
+    changed viewport-height => {
+        root.viewport-size-changed(root.viewport-width, root.viewport-height);
+    }
 
     // Stage 6 overlay state. The rectangle is logical viewport pixels written
     // back by dh-app from the accepted page-space selection.

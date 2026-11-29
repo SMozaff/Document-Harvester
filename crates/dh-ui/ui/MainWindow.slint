@@ -41,6 +41,7 @@ export component MainWindow inherits Window {
     in-out property <bool> import-pdf-enabled: true;
     in-out property <string> import-pdf-note: "";
     in property <string> language-selector-label: "Language";
+    in property <string> language-disabled-note: "Language selection is not available yet.";
     in property <string> import-pdf-label: "Import PDF";
     in property <string> review-screen-title: "Extraction Preview";
     in property <string> back-to-workspace-label: "Back to workspace";
@@ -56,8 +57,8 @@ export component MainWindow inherits Window {
     in-out property <length> image-y;
     in-out property <length> image-width;
     in-out property <length> image-height;
-    in-out property <length> viewport-width: 0px;
-    in-out property <length> viewport-height: 0px;
+    out property <length> viewport-width: 0px;
+    out property <length> viewport-height: 0px;
 
     // Stage 6 region overlay state and plain diagnostics supplied by dh-app.
     in-out property <bool> selection-mode: false;
@@ -150,6 +151,9 @@ export component MainWindow inherits Window {
             }
             Button {
                 text: root.language-selector-label;
+                enabled: false;
+                accessible-role: button;
+                accessible-description: root.language-disabled-note;
                 clicked => { root.language-change-requested(); }
             }
         }
@@ -217,7 +221,7 @@ export component MainWindow inherits Window {
                             enabled: root.import-pdf-enabled;
                             clicked => { root.import-pdf(); }
                         }
-                        if root.pdf-imported: ViewerPanel {
+                        if root.pdf-imported: viewer_panel := ViewerPanel {
                             vertical-stretch: 1;
                             min-height: 300px;
                             page-image <=> root.page-image;
@@ -229,8 +233,6 @@ export component MainWindow inherits Window {
                             image-y <=> root.image-y;
                             image-width <=> root.image-width;
                             image-height <=> root.image-height;
-                            viewport-width <=> root.viewport-width;
-                            viewport-height <=> root.viewport-height;
                             selection-mode <=> root.selection-mode;
                             region-visible <=> root.region-visible;
                             region-x <=> root.region-x;
@@ -239,6 +241,10 @@ export component MainWindow inherits Window {
                             region-height <=> root.region-height;
                             page-geometry-text <=> root.page-geometry-text;
                             region-page-text <=> root.region-page-text;
+                            viewport-size-changed(width, height) => {
+                                root.viewport-width = width;
+                                root.viewport-height = height;
+                            }
                             import-pdf => { root.import-pdf(); }
                             previous-page => { root.previous-page(); }
                             next-page => { root.next-page(); }
