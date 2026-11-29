@@ -139,7 +139,7 @@ mod tests {
             .join("../../vendor/pdfium")
             .join(if cfg!(windows) {
                 "win-x64"
-            } else if cfg!(target_arch = "aarch64") {
+            } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
                 "linux-arm64"
             } else {
                 "linux-x64"
