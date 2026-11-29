@@ -76,7 +76,7 @@ jobs:
           & ./target/release/dh-app.exe --pdfium-self-test
           if ($LASTEXITCODE -ne 0) { throw "pdfium self-test exited with $LASTEXITCODE" }
 
-      - name: Upload Stage 1 build and workbook artifacts
+      - name: Upload tested application and PDFium artifacts
         uses: actions/upload-artifact@v4
         with:
           name: s1-build-${{ runner.os }}
@@ -84,7 +84,14 @@ jobs:
             target/release/dh-app*
             target/release/libpdfium.so
             target/release/pdfium.dll
-            ${{ runner.temp }}/s1-empty-project.xlsx
+          if-no-files-found: error
+
+      - name: Upload Stage 1 workbook artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: s1-workbook
+          path: ${{ runner.temp }}/s1-empty-project.xlsx
           if-no-files-found: error
 
       - name: Record resolved dependency tree
