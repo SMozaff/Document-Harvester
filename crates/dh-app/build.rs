@@ -25,6 +25,8 @@ fn main() {
         ("win-x64", "pdfium.dll")
     } else if cfg!(target_os = "macos") {
         ("libpdfium.dylib", "libpdfium.dylib")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        ("linux-arm64", "libpdfium.so")
     } else {
         ("linux-x64", "libpdfium.so")
     };
