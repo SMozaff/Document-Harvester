@@ -35,7 +35,7 @@
 ## Product constraints (always hold)
 
 - Digital PDF only. Image-only and scanned pages are reported as unsupported; OCR is never invoked, silently or otherwise.
-- One workbook per project. Each approved capture appends directly below the previous one, with no separator row.
+- One workbook per project. The first approved capture starts at `A1`; each later capture starts one blank row below the previous one (D23, owner-approved 29 November 2026). Tables of the same capture stay contiguous. Empty page-grid rows/columns around a captured table are not written.
 - Never silently drop text, truncate data, or write text as formulas. Partial cells require explicit confirmation and are written blank; unassigned text does not block commit after confirmation and is recorded in the workbook `Review` sheet with page, coordinates and reason.
 - Never overwrite an externally modified workbook.
 - Excel must be closed before commit or undo. A locked workbook keeps the pending preview and stays retryable.

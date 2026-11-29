@@ -895,30 +895,122 @@ fn scaffold_job_config() -> JobConfig {
 
 /// The workbook row range [start, end) allocated to one committed capture.
 ///
-/// Captures are appended below the previous capture with no separator row, so
-/// the start of a capture is the end of the previous capture.
+/// The first capture starts at row 0 (`A1`). Each later capture starts one
+/// blank row after the previous capture. A capture that occupies no rows gets
+/// an empty range and does not add a separator row.
 pub fn capture_row_spans(captures: &[CaptureRecord]) -> Vec<(u32, u32)> {
-    let mut spans = Vec::new();
+    capture_layouts(captures)
+        .iter()
+        .map(|layout| (layout.start_row, layout.end_row))
+        .collect()
+}
+
+/// Occupied rectangle of one block in the block's own grid coordinates.
+///
+/// Only cells that are written (a value) or deliberately reserved (a partial
+/// cell, written blank) occupy the rectangle. Cells without content do not, so
+/// empty grid rows and columns around the table are not carried into the
+/// workbook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BlockBounds {
+    min_row: u32,
+    min_col: u32,
+    /// Exclusive end row in block grid coordinates.
+    end_row: u32,
+}
+
+impl BlockBounds {
+    fn height(&self) -> u32 {
+        self.end_row - self.min_row
+    }
+}
+
+/// Where one capture lands in the sheet.
+struct CaptureLayout {
+    start_row: u32,
+    end_row: u32,
+    /// `(block index, bounds, first sheet row)` for every non-empty block.
+    blocks: Vec<(usize, BlockBounds, u32)>,
+}
+
+/// The value a cell contributes to the sheet, if any. Empty text is not a
+/// value: it writes nothing visible and must not move the table.
+fn cell_value(cell: &dh_ir::Cell) -> Option<CellValue> {
+    if let Some(info) = &cell.numeric {
+        Some(CellValue::Number(info.value))
+    } else if let Some(text) = &cell.text {
+        (!text.is_empty()).then(|| CellValue::String(text.clone()))
+    } else if let Some(raw) = &cell.raw {
+        (!raw.is_empty()).then(|| CellValue::String(raw.clone()))
+    } else {
+        None
+    }
+}
+
+fn block_bounds(block: &TableBlock) -> Option<BlockBounds> {
+    let mut bounds: Option<BlockBounds> = None;
+    for row_cells in &block.rows {
+        for cell in row_cells {
+            let Some((grid_row, grid_col)) = cell.grid_position else {
+                continue;
+            };
+            if cell.state != CellState::Partial && cell_value(cell).is_none() {
+                continue;
+            }
+            let end_row = grid_row + cell.rowspan.max(1);
+            bounds = Some(match bounds {
+                None => BlockBounds {
+                    min_row: grid_row,
+                    min_col: grid_col,
+                    end_row,
+                },
+                Some(current) => BlockBounds {
+                    min_row: current.min_row.min(grid_row),
+                    min_col: current.min_col.min(grid_col),
+                    end_row: current.end_row.max(end_row),
+                },
+            });
+        }
+    }
+    bounds
+}
+
+/// One layout shared by the planner and the history spans so they cannot
+/// disagree. Blocks inside one capture stack directly; captures are separated
+/// by one blank row.
+fn capture_layouts(captures: &[CaptureRecord]) -> Vec<CaptureLayout> {
+    let mut layouts = Vec::with_capacity(captures.len());
     let mut cursor: u32 = 0;
     for capture in captures {
-        let start = cursor;
-        let mut end = cursor;
-        for block in &capture.blocks {
-            let block_start = cursor;
-            let mut block_end_offset: u32 = 0;
-            for row_cells in &block.rows {
-                for cell in row_cells {
-                    if let Some((grid_row, _grid_col)) = cell.grid_position {
-                        block_end_offset = block_end_offset.max(grid_row + cell.rowspan);
-                    }
-                }
+        let mut blocks = Vec::new();
+        let mut height: u32 = 0;
+        for (index, block) in capture.blocks.iter().enumerate() {
+            if let Some(bounds) = block_bounds(block) {
+                blocks.push((index, bounds, height));
+                height += bounds.height();
             }
-            end = end.max(block_start + block_end_offset);
-            cursor = block_start + block_end_offset;
         }
-        spans.push((start, end));
+        if height == 0 {
+            layouts.push(CaptureLayout {
+                start_row: cursor,
+                end_row: cursor,
+                blocks: Vec::new(),
+            });
+            continue;
+        }
+        let start_row = if cursor == 0 { 0 } else { cursor + 1 };
+        for (_, _, first_row) in blocks.iter_mut() {
+            *first_row += start_row;
+        }
+        let end_row = start_row + height;
+        layouts.push(CaptureLayout {
+            start_row,
+            end_row,
+            blocks,
+        });
+        cursor = end_row;
     }
-    spans
+    layouts
 }
 
 fn captures_from_blocks(blocks: &[TableBlock]) -> Vec<CaptureRecord> {
@@ -1004,40 +1096,28 @@ fn write_text_cell(sheet: &mut Worksheet, row: u32, column: u16, text: &str) -> 
 
 fn plan_cells(captures: &[CaptureRecord]) -> Vec<(u32, u16, CellValue)> {
     let mut plan = Vec::new();
-    let mut cursor_row: u32 = 0;
-    for capture in captures {
-        for block in &capture.blocks {
-            let block_start_row = cursor_row;
-            let mut end_row: u32 = 0;
+    for (capture, layout) in captures.iter().zip(capture_layouts(captures)) {
+        for (block_index, bounds, first_row) in layout.blocks {
+            let block = &capture.blocks[block_index];
             for row_cells in block.rows.iter() {
                 for cell in row_cells {
                     let Some((grid_row, grid_col)) = cell.grid_position else {
                         continue;
                     };
                     // A partial cell reserves its grid row but is always blank.
-                    // Other cell row-span behavior remains the Stage 5 behavior.
                     if cell.state == CellState::Partial {
-                        end_row = end_row.max(grid_row + cell.rowspan.saturating_sub(1));
                         continue;
                     }
-                    let value = if let Some(info) = &cell.numeric {
-                        CellValue::Number(info.value)
-                    } else if let Some(text) = &cell.text {
-                        CellValue::String(text.clone())
-                    } else if let Some(raw) = &cell.raw {
-                        CellValue::String(raw.clone())
-                    } else {
+                    let Some(value) = cell_value(cell) else {
                         continue;
                     };
                     plan.push((
-                        block_start_row + grid_row,
-                        grid_col.min(16_383) as u16,
+                        first_row + (grid_row - bounds.min_row),
+                        (grid_col - bounds.min_col).min(16_383) as u16,
                         value,
                     ));
-                    end_row = end_row.max(grid_row + cell.rowspan - 1);
                 }
             }
-            cursor_row = block_start_row + end_row + 1;
         }
     }
     plan
@@ -1326,13 +1406,17 @@ mod tests {
             Some(30.0),
             "numeric cell was not rebuilt as a number"
         );
-        assert_eq!(
-            range.get_value((1, 0)),
-            Some(&Data::String("Item".to_string())),
-            "second capture must append directly below without a separator row"
+        assert!(
+            matches!(range.get_value((1, 0)), None | Some(Data::Empty)),
+            "exactly one blank row must separate two captures"
         );
         assert_eq!(
-            range.get_value((1, 4)),
+            range.get_value((2, 0)),
+            Some(&Data::String("Item".to_string())),
+            "second capture must start one blank row below the first"
+        );
+        assert_eq!(
+            range.get_value((2, 4)),
             Some(&Data::String("Owner".to_string())),
             "differently wide second capture must keep its own columns"
         );
@@ -1396,6 +1480,109 @@ mod tests {
     }
 
     #[test]
+    fn capture_with_page_grid_offsets_starts_at_a1() {
+        let path = temporary_path("dh-writer-a1");
+        // Grid positions carry the page offset: first content is at row 66,
+        // column 5, and rows 0..66 / columns 0..5 hold only empty text.
+        let block = make_block(vec![
+            vec![make_cell("", None, Some((0, 0)))],
+            vec![
+                make_cell("Header", None, Some((66, 5))),
+                make_cell("Result", None, Some((66, 8))),
+            ],
+            vec![
+                make_cell("Iron", None, Some((68, 5))),
+                make_cell("", Some(numeric_info(10.78)), Some((68, 8))),
+            ],
+        ]);
+        writer()
+            .write_capture_list(
+                &[make_capture(1, vec![block])],
+                &path,
+                &scaffold_job_config(),
+                "",
+            )
+            .expect("write capture with page offsets");
+
+        let mut workbook: Xlsx<_> = open_workbook(&path).expect("independent reader opens");
+        let range = workbook.worksheet_range("Sheet1").expect("read sheet");
+        assert_eq!(range.start(), Some((0, 0)), "data must start at A1");
+        assert_eq!(
+            range.get_value((0, 0)),
+            Some(&Data::String("Header".to_string()))
+        );
+        assert_eq!(
+            range.get_value((0, 3)),
+            Some(&Data::String("Result".to_string()))
+        );
+        assert_eq!(
+            range.get_value((2, 0)),
+            Some(&Data::String("Iron".to_string()))
+        );
+        assert_eq!(
+            numeric_value(range.get_value((2, 3)).expect("numeric cell")),
+            Some(10.78)
+        );
+        assert_eq!(
+            range.end(),
+            Some((2, 3)),
+            "no trailing empty rows or columns"
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn captures_are_separated_by_exactly_one_blank_row_even_with_page_offsets() {
+        let path = temporary_path("dh-writer-one-blank-row");
+        let offset_capture = |sequence: u64, text: &str| {
+            make_capture(
+                sequence,
+                vec![make_block(vec![
+                    vec![make_cell(text, None, Some((40, 7)))],
+                    vec![make_cell("second row", None, Some((41, 7)))],
+                ])],
+            )
+        };
+        let captures = vec![offset_capture(1, "first"), offset_capture(2, "second")];
+        assert_eq!(capture_row_spans(&captures), vec![(0, 2), (3, 5)]);
+
+        writer()
+            .write_capture_list(&captures, &path, &scaffold_job_config(), "")
+            .expect("write two offset captures");
+        let mut workbook: Xlsx<_> = open_workbook(&path).expect("independent reader opens");
+        let range = workbook.worksheet_range("Sheet1").expect("read sheet");
+        assert_eq!(range.start(), Some((0, 0)));
+        assert_eq!(
+            range.get_value((0, 0)),
+            Some(&Data::String("first".to_string()))
+        );
+        assert_eq!(
+            range.get_value((1, 0)),
+            Some(&Data::String("second row".to_string()))
+        );
+        assert!(
+            matches!(range.get_value((2, 0)), None | Some(Data::Empty)),
+            "row 3 must be the single blank separator row"
+        );
+        assert_eq!(
+            range.get_value((3, 0)),
+            Some(&Data::String("second".to_string()))
+        );
+        assert_eq!(range.end(), Some((4, 0)));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn capture_without_content_adds_no_separator_row() {
+        let empty = make_capture(
+            2,
+            vec![make_block(vec![vec![make_cell("", None, Some((5, 5)))]])],
+        );
+        let captures = vec![text_capture(1, "A"), empty, text_capture(3, "C")];
+        assert_eq!(capture_row_spans(&captures), vec![(0, 1), (1, 1), (2, 3)]);
+    }
+
+    #[test]
     fn string_and_grid_excel_limits_are_enforced() {
         let path = temporary_path("dh-writer-limits");
 
@@ -1417,7 +1604,12 @@ mod tests {
             "unexpected error: {error}"
         );
 
-        let grid_block = make_block(vec![vec![make_cell("too far", None, Some((1_048_576, 0)))]]);
+        // The block is normalized to start at A1, so a second cell anchors the
+        // table and the far cell lands on row 1,048,576 of the sheet.
+        let grid_block = make_block(vec![
+            vec![make_cell("anchor", None, Some((0, 0)))],
+            vec![make_cell("too far", None, Some((1_048_576, 0)))],
+        ]);
         let error = writer()
             .write_capture_list(
                 &[make_capture(1, vec![grid_block])],
@@ -1728,14 +1920,14 @@ mod tests {
             "capture A numeric cell was not rebuilt as a number"
         );
         assert_eq!(
-            range.get_value((1, 0)),
+            range.get_value((2, 0)),
             Some(&Data::String("Item".to_string())),
-            "capture B must append directly below capture A without a separator row"
+            "capture B must start one blank row below capture A"
         );
         assert_eq!(
-            range.get_value((2, 0)),
+            range.get_value((4, 0)),
             Some(&Data::String("Only".to_string())),
-            "capture C must append directly below capture B without a separator row"
+            "capture C must start one blank row below capture B"
         );
     }
 
@@ -2363,7 +2555,7 @@ mod tests {
         let capture_b = text_capture(2, "B");
         let captures = vec![capture_a, capture_b];
         let spans = capture_row_spans(&captures);
-        assert_eq!(spans, vec![(0, 1), (1, 2)]);
+        assert_eq!(spans, vec![(0, 1), (2, 3)]);
     }
 
     #[test]
@@ -2589,7 +2781,7 @@ mod tests {
         );
         let captures = vec![capture, next_capture];
         let spans = capture_row_spans(&captures);
-        assert_eq!(spans, vec![(0, 1), (1, 2)]);
+        assert_eq!(spans, vec![(0, 1), (2, 3)]);
 
         writer()
             .write_capture_list_with_journal(
@@ -2612,9 +2804,9 @@ mod tests {
             "partial-cell contents must remain blank in the workbook"
         );
         assert_eq!(
-            sheet.get_value((1, 0)),
+            sheet.get_value((2, 0)),
             Some(&Data::String("Next capture".to_owned())),
-            "the next capture must append after the blank partial-cell row"
+            "the next capture must start one blank row after the blank partial-cell row"
         );
         let _ = std::fs::remove_file(path);
     }

@@ -46,7 +46,7 @@ The decision table below records each decision's individual status. Historical p
 2. Before any write, verify workbook identity/content and refuse to proceed if the workbook was externally modified; require Excel to be closed before commit or undo, and keep the pending preview retryable while locked.
 3. Rebuild the complete workbook from the ordered capture records with `rust_xlsxwriter`, writing into a temporary file.
 4. Verify the temporary workbook with an independent reader and an independent content oracle, then replace the committed workbook atomically. Never silently drop, truncate or convert text to formulas.
-5. Continue to use one workbook per project, no separator row, no sidecar state and no hidden state inside the XLSX.
+5. Continue to use one workbook per project, no sidecar state and no hidden state inside the XLSX. (The earlier "no separator row" between captures is superseded by D23.)
 
 **Consequences that need an owner decision:** any Excel-added feature not represented in capture records (charts, images, conditional formatting, data validation, defined names, comments, hyperlinks, tables, sheet protection) is lost on the next commit; [fidelity evidence](MVP_PHASE0_FINDINGS.md#5b-stage-5-task-51--rust_xlsxwriter-fidelity-and-resource-characterization) records this explicitly. Rebuild cost grows with total capture rows, not with the size of the new capture; [resource evidence](MVP_PHASE0_FINDINGS.md#5b-stage-5-task-51--rust_xlsxwriter-fidelity-and-resource-characterization) is measurement only, with no accepted threshold. The journal/capture-payload and project-open recovery protocols are owner-approved above; the exact integrity check details, undo representation and treatment of externally added features are **not decided** here.
 
@@ -70,7 +70,7 @@ The following Stage 4 policies were explicitly approved by the product owner and
 
 **D17 — Per-table selection within a selected region.**
 
-**Status: Owner-approved — 24 November 2026; complete policy recorded.** When a selected region contains more than one reconstructed table, the preview lists each table with its own checkbox. Every table starts unchecked. Commit writes only checked tables, in their original reading order, each as its own block in the same capture. Unchecked tables are neither written nor reported. Commit is disabled when no table is checked, and a backend commit request with no checked tables is refused. The checked table ID set is part of preview/approval identity; changing it after approval makes the approval stale and requires a newly generated preview and a new approval. Destination rows are computed from checked tables only, with no separator row. Partial-cell confirmation and unassigned-text reporting apply only to checked tables.
+**Status: Owner-approved — 24 November 2026; complete policy recorded.** When a selected region contains more than one reconstructed table, the preview lists each table with its own checkbox. Every table starts unchecked. Commit writes only checked tables, in their original reading order, each as its own block in the same capture. Unchecked tables are neither written nor reported. Commit is disabled when no table is checked, and a backend commit request with no checked tables is refused. The checked table ID set is part of preview/approval identity; changing it after approval makes the approval stale and requires a newly generated preview and a new approval. Destination rows are computed from checked tables only, with no separator row between tables of the same capture (one blank row between captures: see D23). Partial-cell confirmation and unassigned-text reporting apply only to checked tables.
 
 **Unassigned-text attribution:** each RegionResult.unassigned_text item belongs to the table whose bounding box contains the item's bounding box. If no table contains it, attribute it to the nearest table by bounding-box distance; ties are resolved by original table reading order. An item attributed to an unchecked table is neither written to the Review worksheet nor reported in the preview. Attribution is implemented in dh-app/the preview model, not in dh-ui.
 
@@ -115,3 +115,15 @@ The diagnostic codes are `encrypted`, `corrupt`, `image_only` and `no_text`. The
 **Status: Owner-approved — 26 November 2026.** Every rebuilt workbook carries the fixed document creation time `1980-01-01T00:00:00Z` (the ZIP epoch) instead of the current UTC time. This makes rebuilding the same ordered capture list byte-identical across wall-clock ticks, so the workbook SHA-256 recorded in private state and the transaction journal stays consistent when a committed capture list is replayed. Cell values, the journal payload protocol, recovery outcomes, lock probing and capture ordering are unchanged.
 
 **Evidence (26 November 2026):** a `dh-writer` regression test rebuilds the same capture list twice with a 1.1 s gap and compares the file bytes; the `dh-project` replay test passed with the same deliberate delay that previously reproduced the time-dependent failure.
+
+## D23 — Workbook placement: start at A1, one blank row between captures
+
+**Status: Owner-approved — 29 November 2026.** The exported workbook must be compact and start at `A1`:
+
+1. Each captured table block is written as its occupied rectangle. Grid rows and columns that hold no written value (page-grid offsets, cells with empty text) are not carried into the workbook, so the first capture starts at `A1`. Relative positions inside the block are preserved; blank rows or columns inside the table are not removed.
+2. Captures are separated by exactly one blank row. A capture that occupies no rows adds no separator.
+3. Tables of the same capture (D17) stay contiguous with no separator row.
+4. This supersedes the earlier "no separator row between separate approved selections" rule (MVP-08, AGENTS.md product constraints, D17 destination rows) for the gap between captures only.
+5. Cleanup of stray whitespace/line-break cells and of fused or corrupted cell text (for example method and unit fused, or hidden "Value" text mixed into numbers) is **not** part of this decision and remains open.
+
+**Implementation record (29 November 2026):** `dh-writer` uses one shared layout for cell planning and `capture_row_spans`, so history and undo ranges agree with the written rows. Unit tests cover page-grid offsets, the single blank row, an empty capture, and the existing Excel limits. No dependency was added.
