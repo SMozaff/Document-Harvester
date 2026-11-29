@@ -1140,11 +1140,16 @@ fn start_render(
     };
     // A freshly created window may not have run layout yet; a modest fallback
     // only affects this first fit and is replaced by the real viewport later.
-    let viewport = if viewport.0 <= 0.0 || viewport.1 <= 0.0 {
+    let used_viewport_fallback = viewport.0 <= 0.0 || viewport.1 <= 0.0;
+    let viewport = if used_viewport_fallback {
         (600.0, 400.0)
     } else {
         viewport
     };
+    state
+        .lock()
+        .expect("viewer state lock")
+        .fallback_refit_pending = used_viewport_fallback;
 
     window.set_viewer_busy(true);
     status_information(window, "viewer-render", "viewer", "Rendering page…", true);
@@ -1238,6 +1243,18 @@ fn viewport_size_changed(previous: (f64, f64), current: (f64, f64)) -> bool {
         && current.0 > 0.0
         && current.1 > 0.0
         && (previous.0 != current.0 || previous.1 != current.1)
+}
+
+/// Consume a fallback-render refit only when a real viewport has become valid.
+/// The returned pending flag makes this transition one-shot and unit-testable.
+fn fallback_refit_transition(pending: bool, current: (f64, f64)) -> (bool, bool) {
+    let current_is_valid =
+        current.0.is_finite() && current.1.is_finite() && current.0 > 0.0 && current.1 > 0.0;
+    if pending && current_is_valid {
+        (true, false)
+    } else {
+        (false, pending)
+    }
 }
 
 /// Recompute image placement and region projection after a pan or viewport resize.
@@ -1575,8 +1592,7 @@ fn run_desktop_application() {
         }
     });
 
-    // T8 owns locale switching; this shell emits the intent without inventing
-    // translation state.
+    // Intentionally unwired until T8; language selection is disabled in the UI.
     window.on_language_change_requested(|| {});
 
     let weak_window = window.as_weak();
@@ -2339,6 +2355,7 @@ fn run_desktop_application() {
     // changing document-space selection geometry or rendering a new bitmap.
     let resize_state = viewer_state.clone();
     let resize_selection = region_selection.clone();
+    let resize_renderer = renderer.clone();
     let weak_window = window.as_weak();
     let _viewport_timer = {
         let timer = Timer::default();
@@ -2350,11 +2367,19 @@ fn run_desktop_application() {
                 f64::from(window.get_viewport_width()),
                 f64::from(window.get_viewport_height()),
             );
-            let previous = {
-                let state = resize_state.lock().expect("viewer state lock");
-                (state.viewport_width_logical, state.viewport_height_logical)
+            let (previous, should_refit) = {
+                let mut state = resize_state.lock().expect("viewer state lock");
+                let previous = (state.viewport_width_logical, state.viewport_height_logical);
+                let (should_refit, pending) =
+                    fallback_refit_transition(state.fallback_refit_pending, current);
+                state.fallback_refit_pending = pending;
+                (previous, should_refit)
             };
-            if viewport_size_changed(previous, current) {
+            if should_refit {
+                if let Some(renderer) = resize_renderer.as_ref() {
+                    start_render(&window, &resize_state, renderer, &resize_selection, true);
+                }
+            } else if viewport_size_changed(previous, current) {
                 refresh_layout(&window, &resize_state, &resize_selection);
             }
         });
@@ -3032,6 +3057,23 @@ mod tests {
         assert!(!viewport_size_changed((900.0, 600.0), (900.0, 600.0)));
         assert!(!viewport_size_changed((900.0, 600.0), (0.0, 600.0)));
         assert!(!viewport_size_changed((900.0, 600.0), (f64::NAN, 600.0)));
+    }
+
+    #[test]
+    fn fallback_render_refits_once_when_viewport_first_becomes_valid() {
+        assert_eq!(fallback_refit_transition(true, (0.0, 640.0)), (false, true));
+        assert_eq!(
+            fallback_refit_transition(true, (920.0, 640.0)),
+            (true, false)
+        );
+        assert_eq!(
+            fallback_refit_transition(false, (1280.0, 900.0)),
+            (false, false)
+        );
+        assert_eq!(
+            fallback_refit_transition(true, (f64::NAN, 640.0)),
+            (false, true)
+        );
     }
 
     #[test]

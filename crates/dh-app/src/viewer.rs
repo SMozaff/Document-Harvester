@@ -28,6 +28,7 @@ pub struct ViewerState {
     pub device_scale: f64,
     pub info: Option<PageInfo>,
     pub generation: u64,
+    pub fallback_refit_pending: bool,
 }
 
 impl ViewerState {
@@ -45,6 +46,7 @@ impl ViewerState {
             device_scale: 1.0,
             info: None,
             generation: 0,
+            fallback_refit_pending: false,
         }
     }
 
