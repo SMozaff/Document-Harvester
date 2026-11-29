@@ -1,7 +1,8 @@
 //! Place the host-platform PDFium library next to the built executable.
 //!
-//! The library is committed under `vendor/pdfium`; this build script only
-//! copies bytes locally. Nothing is downloaded at build or run time. The app
+//! The x64 libraries are committed under `vendor/pdfium`. CI stages the pinned,
+//! checksum-verified Linux ARM64 library there before building. This script only
+//! copies bytes locally; the installed app never downloads PDFium. The app
 //! resolves the library from its own executable directory via
 //! `dh_part1::renderer::bundled_library_path()`.
 
@@ -35,6 +36,12 @@ fn main() {
         .join(platform_directory)
         .join(library_name);
     if !source.is_file() {
+        if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+            panic!(
+                "Linux ARM64 requires the pinned PDFium library at {}; stage the chromium/8125 linux-arm64 archive first",
+                source.display()
+            );
+        }
         println!(
             "cargo:warning=no vendored PDFium library for this platform at {}",
             source.display()
