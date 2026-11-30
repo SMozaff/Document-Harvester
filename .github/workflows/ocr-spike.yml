@@ -113,6 +113,9 @@ jobs:
           TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
           CANDIDATE: ${{ matrix.candidate }}
           MODE: ${{ matrix.mode }}
+          BINDGEN_EXTRA_CLANG_ARGS: '-include stdatomic.h'
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_gnu: '-include stdatomic.h'
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu: '-include stdatomic.h'
         run: |
           set +e
           mkdir -p "$RUNNER_TEMP/ocr-result"
