@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "dh-ocr-leptess-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+leptess = "=0.14.0"

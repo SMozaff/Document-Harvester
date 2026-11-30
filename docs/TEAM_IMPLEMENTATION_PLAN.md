@@ -174,6 +174,14 @@ These counts demonstrate deterministic adapter behaviour and explicit accounting
 
 **Stage exit:** The full MVP workflow passes documented acceptance checks on supported platforms, with remaining limitations disclosed.
 
+### OCR staged implementation
+
+| ID | Workstream | Task | Dependency | Deliverable / completion evidence |
+|---|---|---|---|---|
+| O1 | W2 + W6 | **Scaffolded; binding selection blocked.** Run an isolated Rust/Tesseract binding spike before production OCR work | D26 | `dh-ocr-spike` records capability contracts and TSV parsing tests. `leptess 0.14.0` and `tesseract-rs 0.4.3` are probed from separate manifests because both native graphs use `links = "tesseract"`. Host verification: `cargo fmt --all -- --check`, `cargo check -p dh-ocr-spike --locked`, and 3 passing tests. Candidate probes are blocked by missing `lept.pc` and unavailable generated FFI symbols with no default features; Linux x64/ARM64, Windows x64, bundled-model offline recognition, and real Persian-crop evidence remain open. See [O1 OCR binding spike](OCR_BINDING_SPIKE.md). D27 remains open. |
+
+**OCR stage exit:** O1 is not complete until one binding is selected with the required cross-platform, offline-model, worker-local and sample-crop evidence. Production OCR remains out of scope for this spike.
+
 ## 4. Workstream-specific definitions of done
 
 ### W1 — Architecture & Core
