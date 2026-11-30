@@ -1,0 +1,9 @@
+[workspace]
+[package]
+name = "dh-ocr-tesseract-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[dependencies]
+tesseract = { version = "=0.15.2", default-features = false }
+serde_json = "1"
