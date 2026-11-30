@@ -66,7 +66,10 @@ jobs:
             PREFIX="$RUNNER_TEMP/ocr-native" bash scripts/ocr-spike/build-native.sh
             echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib/pkgconfig:$RUNNER_TEMP/ocr-native/tesseract/lib/pkgconfig" >> "$GITHUB_ENV"
             echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib:$RUNNER_TEMP/ocr-native/tesseract/lib" >> "$GITHUB_ENV"
-            echo 'BINDGEN_EXTRA_CLANG_ARGS=-include stdatomic.h' >> "$GITHUB_ENV"
+            printf '%s\n' \
+              'BINDGEN_EXTRA_CLANG_ARGS=-include stdatomic.h' \
+              'BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_gnu=-include stdatomic.h' \
+              'BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu=-include stdatomic.h' >> "$GITHUB_ENV"
           else
             echo 'Windows native build is performed by the PowerShell step.'
           fi
