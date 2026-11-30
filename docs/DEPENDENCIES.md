@@ -213,6 +213,18 @@ Registered for evaluation only. **No additional extraction backend is adopted**;
 | xberg | Optional VLM | To be recorded | To be recorded | No |
 | Local VLM engine | Offline inference | To be recorded | To be recorded | No |
 
+### O1 OCR binding-spike candidates
+
+These entries are registered for the isolated `dh-ocr-spike` only. Neither binding is adopted by a product crate. The source and registry metadata were inspected before adding the optional spike dependencies.
+
+| Component | Exact version | Role | License / source evidence | Platform and offline notes | Status |
+|---|---:|---|---|---|---|
+| `leptess` | `0.14.0` | Rust wrapper over Tesseract/Leptonica; candidate word boxes, TSV and confidence API | MIT; crates.io metadata: <https://crates.io/api/v1/crates/leptess/0.14.0>; API: <https://docs.rs/leptess/0.14.0/leptess/struct.LepTess.html>; checksum `ae8964e3d3270be667dda2d0026e8c77011bafaad33936011b93750489987513`; published 2023-02-21 | Explicit tessdata path and `fas+eng` are supported. `set_image_from_mem` documents TIFF-only input on Windows, requiring an implementation decision for grayscale buffers. No platform build was run in this sandbox. | Isolated candidate; not adopted |
+| `tesseract-rs` | `0.4.3` | Rust binding with typed PSM, raw image input, TSV and all-word-confidence API | MIT; crates.io metadata: <https://crates.io/api/v1/crates/tesseract-rs/0.4.3>; API: <https://docs.rs/tesseract-rs/0.4.3/tesseract_rs/struct.TesseractAPI.html>; checksum `b94f731dd8fee5c60c4bfc37ca953bcc9c56d383dfd4edbf5b51ede4a873db05`; published 2026-11-29 | Built-in compilation supports multiple OSes, but the project documents automatic training-data downloads in that route. A no-download, bundled-model route is not verified. Rust 1.88 minimum. No platform build was run in this sandbox. | Isolated candidate; not adopted |
+| `tesseract-rs` previous release | `0.4.2` (comparison) | Required previous-release comparison | MIT; crates.io metadata: <https://crates.io/api/v1/crates/tesseract-rs/0.4.2>; checksum `99db101a84f9cac51c4003fcbd575f9240f6943f3903e59542379fd38c96dee1`; published 2026-11-26 | Retained as a comparison target. Version 0.4.0 (published 2026-07-31) is the first release in the line older than 14 days, so it is the fallback preferred by the task if the newer releases are otherwise equivalent. | Comparison only; not adopted |
+
+The candidate entries do not constitute an adoption decision. The O1 report records the missing Linux x64, Linux ARM64, Windows x64, offline model, and real-crop evidence; D27 remains open.
+
 ## Release installer build tools (D20; code written, verification pending)
 
 D20 (owner-approved 25 November 2026) requires an installer per platform: MSI

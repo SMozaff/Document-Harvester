@@ -1298,6 +1298,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dh-ocr-spike"
+version = "0.1.0-scaffold"
+
+[[package]]
 name = "dh-part1"
 version = "0.1.0-scaffold"
 dependencies = [

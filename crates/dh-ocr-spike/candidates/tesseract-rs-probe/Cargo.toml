@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "dh-ocr-tesseract-rs-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tesseract-rs = { version = "=0.4.3", default-features = false }
