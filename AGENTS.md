@@ -34,7 +34,7 @@
 
 ## Product constraints (always hold)
 
-- Digital PDF only. Image-only and scanned pages are reported as unsupported. OCR runs only as defined in D24 (Arabic-script cells whose text layer is unreliable, inside a user-approved region) and is never silent: every OCR cell is flagged on the review screen.
+- Digital PDF only. OCR runs only as defined in D24 (Arabic-script cells whose text layer is unreliable, and image-only or scanned pages, inside a user-selected region) and is never silent: every OCR cell is flagged on the review screen. Blank pages are still reported as `no_text`.
 - One workbook per project. The first approved capture starts at `A1`; each later capture starts one blank row below the previous one (D23, owner-approved 29 November 2026). Tables of the same capture stay contiguous. Empty page-grid rows/columns around a captured table are not written.
 - Never silently drop text, truncate data, or write text as formulas. Partial cells require explicit confirmation and are written blank; unassigned text does not block commit after confirmation and is recorded in the workbook `Review` sheet with page, coordinates and reason.
 - Never overwrite an externally modified workbook.

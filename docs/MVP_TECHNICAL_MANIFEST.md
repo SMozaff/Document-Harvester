@@ -146,7 +146,7 @@ This is intentional. The MVP is a controlled extraction and append tool, not a d
 | Editing the source PDF | The PDF is an input source; the MVP does not modify it. |
 | OCR confidence tuning, OCR models, and raster table recognition | These belong to Part 2 and are not needed for the digital-only MVP. |
 
-> **Amendment (D24, 29 November 2026):** OCR is now in scope for Arabic-script cells whose PDF text layer is unreliable; see `docs/DECISIONS.md` D24 and D25. Full-page OCR of scanned pages is still not in scope.
+> **Amendment (D24, 29 November 2026):** OCR is now in scope for Arabic-script cells whose PDF text layer is unreliable; see `docs/DECISIONS.md` D24 and D25. Full OCR of image-only and scanned pages in a user-selected region is also in scope (D24, confirmed 30 November 2026).
 
 A PDF page may be displayed as an image by the viewer, but that does not make the extraction an OCR operation. For this MVP, the extraction engine must use the PDF's digital text layer and its text-position information. A page with no usable text layer is outside the supported input scope and must be identified rather than silently treated as a normal digital page.
 

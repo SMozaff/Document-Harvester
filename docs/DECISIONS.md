@@ -128,7 +128,7 @@ The diagnostic codes are `encrypted`, `corrupt`, `image_only` and `no_text`. The
 
 **Implementation record (29 November 2026):** `dh-writer` uses one shared layout for cell planning and `capture_row_spans`, so history and undo ranges agree with the written rows. Unit tests cover page-grid offsets, the single blank row, an empty capture, and the existing Excel limits. No dependency was added.
 
-## D24 — OCR is in scope for Arabic-script cells with an unreliable text layer
+## D24 — OCR is in scope (Arabic-script cells with an unreliable text layer, and full OCR of image-only and scanned pages)
 
 **Status: Owner-approved — 29 November 2026.** The earlier "no OCR" rule was a deferral so other work could finish first, not a prohibition. Reason: in the sample report the PDF's Farsi text layer is broken (wrong characters such as Greek letters, dropped letters, a Farsi value fused with its row label), while the rendered page is correct.
 
@@ -136,7 +136,7 @@ The diagnostic codes are `encrypted`, `corrupt`, `image_only` and `no_text`. The
 2. Offline only: the engine and model are bundled with the installers; nothing is downloaded at install or run time.
 3. The original text-layer value is preserved in `raw_run_texts`; the OCR confidence is stored in `raw_confidence`. OCR is never silent: every OCR cell is flagged on the review screen.
 4. A low-confidence OCR cell **warns only** and does not block the commit (consistent with D14). The confidence threshold is not chosen yet; it is set from corpus evidence and approved separately.
-5. Image-only and scanned pages stay reported as unsupported. This decision does not add full-page OCR.
+5. **Full OCR is in scope** (owner confirmation, 30 November 2026): image-only and scanned pages are recognized in the user's selected region with the same OCR engine and flow. Blank pages (no text and no images) are still reported as `no_text`. Automatic raster table-detection models are not part of this decision; the user selects regions.
 6. Engine: Tesseract with `fas` and `eng` models is the working candidate. The Rust binding (candidates `leptess`, `tesseract-rs`) and Windows packaging are chosen only after a spike with Linux and Windows evidence (D10), and the dependency is recorded in `docs/DEPENDENCIES.md` before adoption. The fast and best models are compared on the corpus before one is chosen.
 7. Accuracy claims come only from measurements against human-typed ground truth.
 
