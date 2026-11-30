@@ -208,7 +208,7 @@ Registered for evaluation only. **No additional extraction backend is adopted**;
 |---|---|---|---|---|
 | Rasterizer (candidate `rasterrocket`) | Page rendering | To be recorded | To be recorded | No |
 | Raster table detection / layout model | Table and cell structure | To be recorded | To be recorded | No |
-| Tesseract + `fas`/`eng` traineddata | OCR candidate | Native runtime | To be recorded | No |
+| Tesseract + `fas`/`eng` traineddata | OCR engine for Arabic-script cells (D24) | Native library plus bundled traineddata; binding crate (`leptess` or `tesseract-rs`) and Windows packaging to be decided by a spike | Tesseract: Apache-2.0; `tessdata_fast` models: Apache-2.0 (license files checked 29 Nov 2026). `fas` size: fast 431,500 bytes, best 3,325,955 bytes (downloaded 29 Nov 2026) | No — in scope under D24; spike pending |
 | PaddleOCR + models | OCR candidate | ONNX/native/excluded (D10) | To be recorded | No |
 | xberg | Optional VLM | To be recorded | To be recorded | No |
 | Local VLM engine | Offline inference | To be recorded | To be recorded | No |

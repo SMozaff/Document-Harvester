@@ -18,7 +18,7 @@ The decision table below records each decision's individual status. Historical p
 | D7 | Stored-text normalization | Proposed | `NormalizationTable` exists; mapping and comparison-copy policy unapproved |
 | D8 | Cross-page stitching default | Proposed | `StitchMode` has no `Default` |
 | D9 | `pdfsink-rs` fast path | Proposed | No fast path in scaffold |
-| D10 | OCR runtime, no Python | Proposed | No backend selected; packaging spike required |
+| D10 | OCR runtime, no Python | Proposed; scope approved by D24 | No backend selected; packaging spike required |
 | D11 | Statistical acceptance | Proposed | No thresholds recorded as accepted; no rare-error claims |
 | D12 | Wrapped cells as displayed | Extraction resolved; comparison rule pending | LF preserved in IR; comparison rule not encoded |
 | D13 | Numeric grammar and formatting | Proposed | Conservative "stay text" behavior; open sub-questions unimplemented |
@@ -127,3 +127,23 @@ The diagnostic codes are `encrypted`, `corrupt`, `image_only` and `no_text`. The
 5. Cleanup of stray whitespace/line-break cells and of fused or corrupted cell text (for example method and unit fused, or hidden "Value" text mixed into numbers) is **not** part of this decision and remains open.
 
 **Implementation record (29 November 2026):** `dh-writer` uses one shared layout for cell planning and `capture_row_spans`, so history and undo ranges agree with the written rows. Unit tests cover page-grid offsets, the single blank row, an empty capture, and the existing Excel limits. No dependency was added.
+
+## D24 — OCR is in scope for Arabic-script cells with an unreliable text layer
+
+**Status: Owner-approved — 29 November 2026.** The earlier "no OCR" rule was a deferral so other work could finish first, not a prohibition. Reason: in the sample report the PDF's Farsi text layer is broken (wrong characters such as Greek letters, dropped letters, a Farsi value fused with its row label), while the rendered page is correct.
+
+1. OCR is permitted for text runs and cells that contain Arabic-script characters, or characters that show a broken text-layer mapping (Greek letters, control characters), inside a region the user selected and later approves. Latin text and numbers keep coming from the PDF text layer.
+2. Offline only: the engine and model are bundled with the installers; nothing is downloaded at install or run time.
+3. The original text-layer value is preserved in `raw_run_texts`; the OCR confidence is stored in `raw_confidence`. OCR is never silent: every OCR cell is flagged on the review screen.
+4. A low-confidence OCR cell **warns only** and does not block the commit (consistent with D14). The confidence threshold is not chosen yet; it is set from corpus evidence and approved separately.
+5. Image-only and scanned pages stay reported as unsupported. This decision does not add full-page OCR.
+6. Engine: Tesseract with `fas` and `eng` models is the working candidate. The Rust binding (candidates `leptess`, `tesseract-rs`) and Windows packaging are chosen only after a spike with Linux and Windows evidence (D10), and the dependency is recorded in `docs/DEPENDENCIES.md` before adoption. The fast and best models are compared on the corpus before one is chosen.
+7. Accuracy claims come only from measurements against human-typed ground truth.
+
+**Informal evidence (29 November 2026, not a corpus measurement):** Tesseract 5.3.4 with the `fas` fast model read the customer, device and oil name cells of page 1 of the sample report as shown on the rendered page; a too-narrow crop of the Water cell lost its first letter, and run bounding boxes of broken text runs were unusable for locating cells.
+
+## D25 — OCR output uses Persian letter forms
+
+**Status: Owner-approved — 29 November 2026.** Text produced by OCR is normalized to Persian letter forms: Arabic yeh (U+064A) becomes Persian yeh (U+06CC), and Arabic kaf (U+0643) becomes Persian keheh (U+06A9). This applies only to OCR-produced text, because no PDF letter form exists to preserve. D3 is unchanged for text taken from the PDF text layer.
+
+**Implementation record:** none yet (documentation only).
