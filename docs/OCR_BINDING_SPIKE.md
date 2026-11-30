@@ -87,3 +87,26 @@ O1c keeps the source-build script corrected and adds a separate reproducible Win
 The corrective workflow makes probe and artifact steps `always()` so a native setup failure produces a classified JSON result and logs instead of disappearing. Windows jobs additionally run `dumpbin /dependents` or `llvm-readobj --needed-libs` when available. The Windows result remains source-audited for offline execution unless a network-disabled execution mechanism is demonstrated. Linux x64 results in run 46476053601 had successful job conclusions for both candidates in both modes, but their per-probe results and accuracy counts are not used as D27 evidence until the artifacts are inspected alongside the corrective Windows results. D27 remains open.
 
 The O1c artifacts showed that the vcpkg Windows builds and probes completed for both `leptess` and `tesseract`, with 4/11 exact draft-fixture matches for each. The initial O1c Linux self-built probes failed before compilation because bindgen saw Leptonica's `atomic_int` declaration without a visible `stdatomic.h`; the system probes passed with 5/11 exact draft-fixture matches. The first O1c native-dependency records were incorrectly `not-applicable` because the inspection step did not receive its candidate/mode environment. O1c follow-up corrects both issues by exporting `BINDGEN_EXTRA_CLANG_ARGS=-include=stdatomic.h` for Linux self-built jobs and passing the matrix metadata into Windows inspection. The Windows probe runs remain source-audited for offline execution, and D27 remains open until the corrected native dependency inventories and runtime packaging evidence are observed.
+
+
+## O1c final corrective evidence — run 46495590440
+The follow-up commits are `a9103f8` (artifact documentation and metadata export), `2649150` (correct bindgen flag form and Windows candidate executable paths), `586c826` (target-specific bindgen environment names), and `65965a7` (direct bindgen environment on the Unix probe step). The final workflow run [46495590440](https://github.com/SMozaff/Document-Harvester/actions/runs/46495590440) completed with workflow conclusion `success`; matrix jobs remain individually classified in artifacts because `continue-on-error` is intentional.
+
+Final primary-platform results were:
+
+| Platform | Candidate | Mode | Result | OCR exact draft matches |
+|---|---|---|---|---:|
+| Ubuntu 22.04 x64 | `leptess 0.14.0` | system | pass | 5/11 |
+| Ubuntu 22.04 x64 | `tesseract 0.15.2` | system | pass | 5/11 |
+| Ubuntu 22.04 x64 | `leptess 0.14.0` | self-built | fail, exit 101 | not reached |
+| Ubuntu 22.04 x64 | `tesseract 0.15.2` | self-built | fail, exit 101 | not reached |
+| Windows x64 | `leptess 0.14.0` | vcpkg `x64-windows-static-md` | pass | 4/11 |
+| Windows x64 | `tesseract 0.15.2` | vcpkg `x64-windows-static-md` | pass | 4/11 |
+
+The Linux self-built blocker is now isolated to `leptonica-sys v0.4.9` bindgen: Leptonica's `environ.h` reports `unknown type name 'atomic_int'`. The workflow tried generic, target-specific, and direct `BINDGEN_EXTRA_CLANG_ARGS` exports; the final artifact still records this failure on both x64 and optional ARM64. The Linux system route is executable and uses explicit model paths, but its network isolation was `not-verified (unshare unavailable or denied)` on the hosted runner. Windows has no assumed network namespace equivalent, so its offline behavior remains source-audited.
+
+The corrected Windows native inspection is valid. Both executables are COFF x86-64 and list only Windows/MSVC runtime libraries: `KERNEL32.dll`, `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `WS2_32.dll`, the `api-ms-win-core-synch-l1-2-0.dll` and `api-ms-win-crt-*` family, and `ntdll.dll`. No Tesseract or Leptonica DLL is listed, consistent with static OCR library linkage. The remaining MSVC runtime DLLs are operating-system/runtime prerequisites, not a separate OCR installation; package-size impact is therefore the static OCR payload plus the existing MSVC runtime deployment policy. No native dependency inventory is claimed for rejected `tesseract-rs` rows or Windows system/not-applicable rows.
+
+The probes preserve explicit `fas`/`eng` tessdata paths, PSM 11/7 behavior, raw and normalized output, TSV word boxes, confidence values, fixture annotations, and worker capability tests. The candidate compatibility conclusion is unchanged: both `leptess` and `tesseract` are technically compatible with the probe API and pass Windows vcpkg and Linux system checks, but neither has a complete reproducible self-built Linux x64 plus Windows runtime record. `tesseract-rs` 0.4.3 and 0.4.2 remain rejected because their native/model download route is not pinned and hash-verified.
+
+**D27 status: OPEN / not recorded.** The required adoption bar is not met because Linux x64 self-built probes fail at bindgen, Linux system network isolation is not verified in this runner, and Windows offline execution is source-audited rather than network-disabled. No candidate is adopted and O2 should not treat this spike as a D27 record.
