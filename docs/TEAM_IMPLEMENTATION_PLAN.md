@@ -18,7 +18,7 @@ Implementation status below is reconciled to `main` commit [`af829efa9d9f3e256c8
 
 1. Implement the existing Rust/Slint repository; do not replace its architecture without evidence.
 2. Deliver in small, testable increments. Keep `main` buildable at integration checkpoints.
-3. The MVP is digital-PDF only. Image-only/scanned pages must be reported as unsupported; do not silently invoke OCR.
+3. The MVP is digital-PDF only. OCR is allowed as defined in D24 (unreliable Arabic-script cells, and image-only/scanned pages in a selected region), never silently. Blank pages are still reported as `no_text`.
 4. A preview never changes the workbook. User approval is the commit point for one selection.
 5. Each approved selection appends to the same project workbook: the first starts at `A1` and each later one starts one blank row after the prior committed selection (D23, 29 November 2026; supersedes the earlier no-separator rule).
 6. Preserve the confirmed owner decisions:

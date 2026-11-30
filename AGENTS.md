@@ -11,7 +11,7 @@
 - Before coding, read `docs/TEAM_IMPLEMENTATION_PLAN.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md` and `docs/PHASE0.md`, then the stage's listed manifest and blueprint sections.
 - Never assume or guess product behavior. If a decision is missing from `docs/DECISIONS.md` or the owner decision list, stop and report it as a blocker. Do not add defaults.
 - Do not adopt a third-party dependency unless `docs/DEPENDENCIES.md` records its identity, version, license, platform evidence and adoption decision. Record any new dependency there in the same PR.
-- Do only the current stage's tasks. Do not start later stages. Do not add OCR.
+- Do only the current stage's tasks. Do not start later stages. OCR work is allowed only as defined in D24 (docs/DECISIONS.md) and only in its own stage.
 - Every stage adds automated tests. Data-integrity tests must check against an independent oracle, not the code under test.
 - Untested is not passed. Do not claim acceptance, accuracy, bake-off results or Definition of Done without recorded evidence. Stage S1 acceptance is the owner's to mark, not the agent's.
 - Definition of Done: builds on Linux and Windows CI, tests pass, docs updated (task status and evidence links in `docs/TEAM_IMPLEMENTATION_PLAN.md`), and the PR is open with a summary of evidence.
@@ -34,7 +34,7 @@
 
 ## Product constraints (always hold)
 
-- Digital PDF only. Image-only and scanned pages are reported as unsupported; OCR is never invoked, silently or otherwise.
+- Digital PDF only. OCR runs only as defined in D24 (Arabic-script cells whose text layer is unreliable, and image-only or scanned pages, inside a user-selected region) and is never silent: every OCR cell is flagged on the review screen. Blank pages are still reported as `no_text`.
 - One workbook per project. The first approved capture starts at `A1`; each later capture starts one blank row below the previous one (D23, owner-approved 29 November 2026). Tables of the same capture stay contiguous. Empty page-grid rows/columns around a captured table are not written.
 - Never silently drop text, truncate data, or write text as formulas. Partial cells require explicit confirmation and are written blank; unassigned text does not block commit after confirmation and is recorded in the workbook `Review` sheet with page, coordinates and reason.
 - Never overwrite an externally modified workbook.
