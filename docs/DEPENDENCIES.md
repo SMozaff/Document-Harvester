@@ -229,7 +229,11 @@ O1b pins the Mode 2 native inputs for reproducible CI evaluation: Tesseract `5.5
 
 The O1b model inputs are `tessdata_fast` at commit `87416418657359cb625c412a48b6e1d6d41c29bd`: `fas.traineddata` SHA-256 `db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505` and `eng.traineddata` SHA-256 `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`. The repository license is Apache-2.0. These are CI build inputs only; product installation and runtime remain offline.
 
-The candidate entries and pinned inputs do not constitute an adoption decision. O1b adds CI evidence collection but does not record D27 until every required combination passes on Linux x64, Linux ARM64 and Windows x64.
+The candidate entries and pinned inputs do not constitute an adoption decision. O1b adds CI evidence collection but does not record D27 until the required Linux x64 and Windows x64 checks pass; ARM64 remains informational for the O1c gate.
+
+**O1c Windows discovery evidence.** The O1b run [46476053601](https://github.com/SMozaff/Document-Harvester/actions/runs/46476053601) failed only in the Windows self-built source-build jobs for `leptess` and `tesseract`. The PowerShell helper passed literal `$leptPrefix`/`$tessPrefix` values to CMake, so the Tesseract configure step could not locate the installed Leptonica package. The system rows are not applicable on Windows, and the `tesseract-rs` rows remain explicit policy rejections because their build scripts download unpinned native/model inputs.
+
+The corrective route is vcpkg manifest mode through the committed `vcpkg.json`. Its immutable builtin baseline is `f116e96adc14724101579838bd227b6ebb766d4a`; the manifest requests the vcpkg `tesseract` port with default `curl` and `libarchive` features disabled. Windows CI uses the explicit `x64-windows-static-md` triplet, which vcpkg defines as static library linkage with the dynamic MSVC runtime. `VCPKG_ROOT` points to a checkout at that baseline, `VCPKG_DEFAULT_TRIPLET=x64-windows-static-md`, and `VCPKGRS_DYNAMIC` is unset. Installation uses `vcpkg install --x-manifest-root=<workspace> --x-install-root=<VCPKG_ROOT>/installed --triplet=x64-windows-static-md --clean-after-build`; the cache key includes runner/architecture, baseline, triplet and `vcpkg.json` hash. This is a build-input configuration, not an adoption decision, until the corrective CI run records the actual executable dependencies and clean-run behavior.
 
 ## Release installer build tools (D20; code written, verification pending)
 

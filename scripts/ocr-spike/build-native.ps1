@@ -14,10 +14,10 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $work 'lept
 tar -xzf $lept -C $work
 tar -xzf $tess -C $work
 $leptPrefix = Join-Path $env:PREFIX 'leptonica'; $tessPrefix = Join-Path $env:PREFIX 'tesseract'
-cmake -S (Join-Path $work 'leptonica-1.86.0') -B (Join-Path $work 'leptonica-build') -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DENABLE_ZLIB=OFF -DENABLE_PNG=OFF -DENABLE_JPEG=OFF -DENABLE_TIFF=OFF -DENABLE_WEBP=OFF -DENABLE_OPENJPEG=OFF -DENABLE_GIF=OFF -DSW_BUILD=OFF -DCMAKE_INSTALL_PREFIX=$leptPrefix -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake -S (Join-Path $work 'leptonica-1.86.0') -B (Join-Path $work 'leptonica-build') -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DENABLE_ZLIB=OFF -DENABLE_PNG=OFF -DENABLE_JPEG=OFF -DENABLE_TIFF=OFF -DENABLE_WEBP=OFF -DENABLE_OPENJPEG=OFF -DENABLE_GIF=OFF -DSW_BUILD=OFF "-DCMAKE_INSTALL_PREFIX=$leptPrefix" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 cmake --build (Join-Path $work 'leptonica-build') --parallel
 cmake --install (Join-Path $work 'leptonica-build')
-cmake -S (Join-Path $work 'tesseract-5.5.4') -B (Join-Path $work 'tesseract-build') -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TRAINING_TOOLS=OFF -DBUILD_TESTS=OFF -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DDISABLE_TIFF=ON -DINSTALL_CONFIGS=OFF -DGRAPHICS_DISABLED=ON -DDISABLED_LEGACY_ENGINE=OFF -DOPENMP_BUILD=OFF -DCMAKE_PREFIX_PATH=$leptPrefix -DLeptonica_DIR=$leptPrefix -DCMAKE_INSTALL_PREFIX=$tessPrefix -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake -S (Join-Path $work 'tesseract-5.5.4') -B (Join-Path $work 'tesseract-build') -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TRAINING_TOOLS=OFF -DBUILD_TESTS=OFF -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DDISABLE_TIFF=ON -DINSTALL_CONFIGS=OFF -DGRAPHICS_DISABLED=ON -DDISABLED_LEGACY_ENGINE=OFF -DOPENMP_BUILD=OFF "-DCMAKE_PREFIX_PATH=$leptPrefix" "-DLeptonica_DIR=$leptPrefix" "-DCMAKE_INSTALL_PREFIX=$tessPrefix" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 cmake --build (Join-Path $work 'tesseract-build') --parallel
 cmake --install (Join-Path $work 'tesseract-build')
 @("Tesseract source 5.5.4 commit c5065e4c17df16a75960a0e0fa50e4399df1ac74", "Leptonica source 1.86.0 commit dbb48b0fd0e10e943ecd9bab7439701842894733") | Set-Content (Join-Path $env:PREFIX 'versions.txt')
