@@ -1,0 +1,209 @@
+{
+  "source_pdf": "PDF_tests/01.pdf",
+  "render_dpi": 300,
+  "renderer": "bundled PDFium 8125",
+  "page_size_points": [
+    595.5,
+    842.25
+  ],
+  "crops": [
+    {
+      "image": "customer_name.png",
+      "page": 1,
+      "pdf_box_points": [
+        333.6,
+        781.05,
+        483.6,
+        795.21
+      ],
+      "expected_text": "صنعتی معدنی شهداب یزد-چغارت",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1390,
+        196,
+        2015,
+        255
+      ]
+    },
+    {
+      "image": "device_name.png",
+      "page": 1,
+      "pdf_box_points": [
+        96.0,
+        753.45,
+        242.4,
+        764.97
+      ],
+      "expected_text": "دامپتراک",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        400,
+        322,
+        1010,
+        370
+      ]
+    },
+    {
+      "image": "device_producer.png",
+      "page": 1,
+      "pdf_box_points": [
+        96.0,
+        743.37,
+        242.4,
+        754.65
+      ],
+      "expected_text": "کوماتسو",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        400,
+        365,
+        1010,
+        412
+      ]
+    },
+    {
+      "image": "sample_port.png",
+      "page": 1,
+      "pdf_box_points": [
+        96.0,
+        713.85,
+        242.4,
+        725.85
+      ],
+      "expected_text": "موتور",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        400,
+        485,
+        1010,
+        535
+      ]
+    },
+    {
+      "image": "job_project.png",
+      "page": 1,
+      "pdf_box_points": [
+        96.0,
+        704.25,
+        242.4,
+        716.25
+      ],
+      "expected_text": "چغارت",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        400,
+        525,
+        1010,
+        575
+      ]
+    },
+    {
+      "image": "oil_name.png",
+      "page": 1,
+      "pdf_box_points": [
+        333.6,
+        753.45,
+        492.0,
+        764.97
+      ],
+      "expected_text": "پارس سوپر پایدار",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1390,
+        322,
+        2050,
+        370
+      ]
+    },
+    {
+      "image": "oil_producer.png",
+      "page": 1,
+      "pdf_box_points": [
+        333.6,
+        743.37,
+        492.0,
+        754.65
+      ],
+      "expected_text": "نفت پارس",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1390,
+        365,
+        2050,
+        412
+      ]
+    },
+    {
+      "image": "water_1.png",
+      "page": 1,
+      "pdf_box_points": [
+        236.4,
+        261.45,
+        298.8,
+        272.25
+      ],
+      "expected_text": "منفی",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        985,
+        2375,
+        1245,
+        2420
+      ]
+    },
+    {
+      "image": "water_2.png",
+      "page": 1,
+      "pdf_box_points": [
+        298.8,
+        261.45,
+        362.4,
+        272.25
+      ],
+      "expected_text": "منفی",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1245,
+        2375,
+        1510,
+        2420
+      ]
+    },
+    {
+      "image": "water_3.png",
+      "page": 1,
+      "pdf_box_points": [
+        362.4,
+        261.45,
+        430.8,
+        272.25
+      ],
+      "expected_text": "منفی",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1510,
+        2375,
+        1795,
+        2420
+      ]
+    },
+    {
+      "image": "water_4.png",
+      "page": 1,
+      "pdf_box_points": [
+        430.8,
+        261.45,
+        507.6,
+        272.25
+      ],
+      "expected_text": "منفی",
+      "expected_text_status": "draft_owner_verification_required",
+      "pixel_box_300dpi_top_origin": [
+        1795,
+        2375,
+        2115,
+        2420
+      ]
+    }
+  ]
+}

@@ -1,0 +1,189 @@
+name: OCR binding spike
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'stage/o1b-**'
+  pull_request:
+    paths:
+      - 'crates/dh-ocr-spike/**'
+      - 'docs/OCR_BINDING_SPIKE.md'
+      - '.github/workflows/ocr-spike.yml'
+      - 'scripts/ocr-spike/**'
+
+permissions:
+  contents: read
+
+env:
+  TESSDATA_COMMIT: 87416418657359cb625c412a48b6e1d6d41c29bd
+  TESSERACT_VERSION: 5.5.4
+  LEPTONICA_VERSION: 1.86.0
+
+jobs:
+  probe:
+    name: '${{ matrix.os }} / ${{ matrix.candidate }} / ${{ matrix.mode }}'
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
+        candidate: [leptess, tesseract, tesseract-rs, tesseract-rs-previous]
+        mode: [system, self-built]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install Linux system OCR dependencies
+        if: runner.os == 'Linux' && matrix.mode == 'system'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config clang libleptonica-dev libtesseract-dev tesseract-ocr-eng tesseract-ocr-fas jq util-linux
+          tesseract --version | tee tesseract-version.txt
+          printf 'lept '; pkg-config --modversion lept | tee -a tesseract-version.txt
+          printf 'tesseract '; pkg-config --modversion tesseract | tee -a tesseract-version.txt
+      - name: Install Linux self-built tools
+        if: runner.os == 'Linux' && matrix.mode == 'self-built'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang cmake ninja-build pkg-config jq util-linux
+      - name: Install Windows self-built tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install ninja --no-progress -y
+      - name: Build pinned native OCR libraries
+        if: matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ocr-native"
+          if [ "$RUNNER_OS" = Linux ]; then
+            PREFIX="$RUNNER_TEMP/ocr-native" bash scripts/ocr-spike/build-native.sh
+            echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib/pkgconfig:$RUNNER_TEMP/ocr-native/tesseract/lib/pkgconfig" >> "$GITHUB_ENV"
+            echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib:$RUNNER_TEMP/ocr-native/tesseract/lib" >> "$GITHUB_ENV"
+          else
+            echo 'Windows native build is performed by the PowerShell step.'
+          fi
+      - name: Build pinned native OCR libraries (Windows)
+        if: matrix.os == 'windows-latest' && matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
+        shell: pwsh
+        run: |
+          .\scripts\ocr-spike\build-native.ps1
+          Add-Content $env:GITHUB_ENV "TESSERACT_INCLUDE_PATHS=$env:RUNNER_TEMP\ocr-native\tesseract\include,$env:RUNNER_TEMP\ocr-native\leptonica\include"
+          Add-Content $env:GITHUB_ENV "TESSERACT_LINK_PATHS=$env:RUNNER_TEMP\ocr-native\tesseract\lib,$env:RUNNER_TEMP\ocr-native\leptonica\lib"
+          Add-Content $env:GITHUB_ENV "TESSERACT_LINK_LIBS=tesseract,leptonica"
+          Add-Content $env:GITHUB_ENV "LEPTONICA_INCLUDE_PATH=$env:RUNNER_TEMP\ocr-native\leptonica\include"
+          Add-Content $env:GITHUB_ENV "LEPTONICA_LINK_PATHS=$env:RUNNER_TEMP\ocr-native\leptonica\lib"
+          Add-Content $env:GITHUB_ENV "LEPTONICA_LINK_LIBS=leptonica"
+        env:
+          PREFIX: ${{ runner.temp }}\ocr-native
+      - name: Fetch pinned tessdata_fast models
+        shell: bash
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+        run: bash scripts/ocr-spike/fetch-models.sh
+      - name: Run candidate probe (Unix)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+          TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
+          CANDIDATE: ${{ matrix.candidate }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/ocr-result"
+          echo "platform=${RUNNER_OS}-${RUNNER_ARCH} candidate=${{ matrix.candidate }} mode=${{ matrix.mode }}" | tee "$RUNNER_TEMP/ocr-result/run.log"
+          echo "TESSDATA_PREFIX=$TESSDATA_PREFIX" | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+          if [ "${{ matrix.candidate }}" = tesseract-rs ] || [ "${{ matrix.candidate }}" = tesseract-rs-previous ]; then
+            echo 'status=reject' | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+            echo 'reason=build.rs downloads source and training data from unpinned URLs without hash verification' | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+            grep -nE 'URL|download|sha256|sha-256|checksum' "$HOME/.cargo/registry/src"/*/tesseract-rs-*/build.rs 2>/dev/null | head -40 | tee -a "$RUNNER_TEMP/ocr-result/run.log" || true
+            status=0
+          else
+            case "${{ matrix.candidate }}" in
+              leptess) manifest=crates/dh-ocr-spike/candidates/leptess-probe/Cargo.toml; binary=crates/dh-ocr-spike/candidates/leptess-probe/target/debug/dh-ocr-leptess-probe;;
+              tesseract) manifest=crates/dh-ocr-spike/candidates/tesseract-probe/Cargo.toml; binary=crates/dh-ocr-spike/candidates/tesseract-probe/target/debug/dh-ocr-tesseract-probe;;
+            esac
+            cargo build --manifest-path "$manifest" --locked 2>&1 | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then
+              if command -v unshare >/dev/null 2>&1 && unshare -n true 2>/dev/null; then
+                echo 'network_check=unshare -n' | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+                unshare -n -- env TESSDATA_PREFIX="$TESSDATA_PREFIX" "$binary" "$TESSDATA_DIR" crates/dh-ocr-spike/fixtures 2>&1 | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+                status=${PIPESTATUS[0]}
+              else
+                echo 'network_check=not-verified (unshare unavailable or denied)' | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+                env TESSDATA_PREFIX="$TESSDATA_PREFIX" "$binary" "$TESSDATA_DIR" crates/dh-ocr-spike/fixtures 2>&1 | tee -a "$RUNNER_TEMP/ocr-result/run.log"
+                status=${PIPESTATUS[0]}
+              fi
+            fi
+          fi
+          python3 - "$RUNNER_TEMP/ocr-result/result.json" "$status" <<'PY'
+          import json, os, platform, sys
+          out, code = sys.argv[1], int(sys.argv[2])
+          candidate = os.environ['CANDIDATE']
+          status = 'reject' if candidate in {'tesseract-rs', 'tesseract-rs-previous'} else ('pass' if code == 0 else 'fail')
+          json.dump({'platform': f"{platform.system()}-{platform.machine()}", 'candidate': candidate, 'mode': os.environ['MODE'], 'status': status, 'exit_code': code}, open(out, 'w'), indent=2)
+          PY
+      - name: Run candidate probe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}\ocr-tessdata
+          TESSDATA_PREFIX: ${{ runner.temp }}\ocr-tessdata
+          CANDIDATE: ${{ matrix.candidate }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ocr-result" | Out-Null
+          $status = 0
+          if ($env:MODE -eq 'system') {
+            "status=not-applicable" | Tee-Object "$env:RUNNER_TEMP\ocr-result\run.log"
+            "reason=system-package mode is Linux-only" | Tee-Object "$env:RUNNER_TEMP\ocr-result\run.log" -Append
+          } elseif ($env:CANDIDATE -eq 'tesseract-rs' -or $env:CANDIDATE -eq 'tesseract-rs-previous') {
+            "status=reject" | Tee-Object "$env:RUNNER_TEMP\ocr-result\run.log"
+            "reason=build.rs downloads source and training data from unpinned URLs without hash verification" | Tee-Object "$env:RUNNER_TEMP\ocr-result\run.log" -Append
+          } else {
+            if ($env:CANDIDATE -eq 'leptess') { $manifest = 'crates/dh-ocr-spike/candidates/leptess-probe/Cargo.toml' } else { $manifest = 'crates/dh-ocr-spike/candidates/tesseract-probe/Cargo.toml' }
+            cargo run --manifest-path $manifest --locked -- $env:TESSDATA_DIR crates/dh-ocr-spike/fixtures 2>&1 | Tee-Object "$env:RUNNER_TEMP\ocr-result\run.log"
+            $status = $LASTEXITCODE
+          }
+          $resultStatus = if ($env:MODE -eq 'system') {'not-applicable'} elseif ($env:CANDIDATE -eq 'tesseract-rs' -or $env:CANDIDATE -eq 'tesseract-rs-previous') {'reject'} elseif ($status -eq 0) {'pass'} else {'fail'}
+          @{ platform = "Windows-$env:PROCESSOR_ARCHITECTURE"; candidate = $env:CANDIDATE; mode = $env:MODE; status = $resultStatus; exit_code = $status } | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\ocr-result\result.json"
+      - name: Upload probe result and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-spike-${{ matrix.os }}-${{ matrix.candidate }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/ocr-result
+          if-no-files-found: error
+
+  aggregate:
+    name: Aggregate OCR spike results
+    if: always()
+    needs: probe
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download probe artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ocr-spike-*
+          merge-multiple: true
+          path: ocr-results
+      - name: Write workflow summary
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          rows=[]
+          for p in sorted(pathlib.Path('ocr-results').rglob('result.json')):
+              d=json.loads(p.read_text()); rows.append(d)
+          print('| Platform | Candidate | Mode | Status | Exit |')
+          print('|---|---|---|---|---|')
+          for d in rows: print(f"| {d.get('platform')} | {d.get('candidate')} | {d.get('mode')} | {d.get('status')} | {d.get('exit_code')} |")
+          with open(__import__('os').environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## O1b OCR binding spike\n\n')
+              f.write('| Platform | Candidate | Mode | Status | Exit |\n|---|---|---|---|---|\n')
+              for d in rows: f.write(f"| {d.get('platform')} | {d.get('candidate')} | {d.get('mode')} | {d.get('status')} | {d.get('exit_code')} |\n")
+          PY

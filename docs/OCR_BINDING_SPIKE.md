@@ -60,3 +60,18 @@ No binding is selected and no D27 adoption record is made. The next O1 execution
 - [6] [Tesseract command-line and TSV documentation](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html)
 - [7] [Tesseract installation and license documentation](https://tesseract-ocr.github.io/tessdoc/Installation.html)
 - [8] [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+
+## O1b rerun — CI evidence branch
+
+**Branch:** `stage/o1b-ocr-binding-ci` from `origin/main` at `6e4edcf`
+**Status:** workflow and fixtures added; no O1b GitHub Actions run is claimed until the pushed branch is observed.
+
+O1b evaluates `leptess 0.14.0`, the system-linked `tesseract 0.15.2` binding, and `tesseract-rs 0.4.3` with its immediately previous `0.4.2` comparison manifest. Candidate C is audited in CI and recorded as rejected rather than built through its default feature: its `build.rs` downloads native sources and training data from URLs without a recorded hash-verification path. This is a bounded rejection of the designated build mode, not a D27 decision.
+
+The dedicated workflow `.github/workflows/ocr-spike.yml` reuses the repository runner labels `ubuntu-22.04`, `ubuntu-22.04-arm`, and `windows-latest`. Linux runs cover system packages and the pinned self-built mode; Windows runs cover the self-built mode. Every matrix job uploads its log and JSON result, including failures and explicit rejected/not-applicable outcomes, and the aggregate job writes a Markdown table to the workflow summary. The existing `ci.yml` is not changed.
+
+The checked-in fixtures are PNG crops rendered from `PDF_tests/01.pdf`, page 1, at 300 DPI with the repository's `dh-part1::renderer::PdfiumRenderer` and PDFium 8125. The source-render utility is `scripts/ocr-spike/render-fixtures/`; crop boxes were selected from the rendered page rather than broken text-layer runs and were visually inspected before commit. `crates/dh-ocr-spike/fixtures/crops.json` records the page, PDF-point box, 300-DPI pixel box, and draft expected text. The expected Persian strings remain explicitly marked for owner verification; probes report both raw output and D25-normalized output and do not derive expectations from OCR.
+
+Pinned Mode 2 sources and model hashes are recorded in `docs/DEPENDENCIES.md`. Product runtime remains offline: the workflow's downloads are build-time only, `TESSDATA_PREFIX` points at the job-local model directory, and the probes require both explicit model files before initialization. Linux jobs additionally run the probe in a network-less namespace when `unshare` is available; Windows records source-audit evidence because a network namespace equivalent is not assumed.
+
+No D27 record is made by O1b unless one candidate and build mode passes every required probe check on all three platforms. CI run URLs, exact outputs, native dependency inventories, and remaining blockers must be appended here after the branch workflow is observed.

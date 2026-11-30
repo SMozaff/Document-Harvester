@@ -8,3 +8,4 @@ publish = false
 
 [dependencies]
 leptess = "=0.14.0"
+serde_json = "1"
