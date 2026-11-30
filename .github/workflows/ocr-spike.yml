@@ -66,7 +66,7 @@ jobs:
             PREFIX="$RUNNER_TEMP/ocr-native" bash scripts/ocr-spike/build-native.sh
             echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib/pkgconfig:$RUNNER_TEMP/ocr-native/tesseract/lib/pkgconfig" >> "$GITHUB_ENV"
             echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib:$RUNNER_TEMP/ocr-native/tesseract/lib" >> "$GITHUB_ENV"
-            echo 'BINDGEN_EXTRA_CLANG_ARGS=-include=stdatomic.h' >> "$GITHUB_ENV"
+            echo 'BINDGEN_EXTRA_CLANG_ARGS=-include stdatomic.h' >> "$GITHUB_ENV"
           else
             echo 'Windows native build is performed by the PowerShell step.'
           fi
@@ -180,10 +180,12 @@ jobs:
           $log = "$env:RUNNER_TEMP\ocr-result\native-dependencies.log"
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ocr-result" | Out-Null
           if ($env:MODE -eq 'self-built' -and ($env:CANDIDATE -eq 'leptess' -or $env:CANDIDATE -eq 'tesseract')) {
+            $probeDir = if ($env:CANDIDATE -eq 'leptess') { 'crates\dh-ocr-spike\candidates\leptess-probe' } else { 'crates\dh-ocr-spike\candidates\tesseract-probe' }
+            $exe = Join-Path $probeDir "target\debug\dh-ocr-$($env:CANDIDATE)-probe.exe"
             if (Get-Command dumpbin -ErrorAction SilentlyContinue) {
-              dumpbin /dependents "target\debug\dh-ocr-$($env:CANDIDATE)-probe.exe" 2>&1 | Tee-Object $log
+              dumpbin /dependents $exe 2>&1 | Tee-Object $log
             } elseif (Get-Command llvm-readobj -ErrorAction SilentlyContinue) {
-              llvm-readobj --needed-libs "target\debug\dh-ocr-$($env:CANDIDATE)-probe.exe" 2>&1 | Tee-Object $log
+              llvm-readobj --needed-libs $exe 2>&1 | Tee-Object $log
             } else {
               'native_dependency_inspection=not-verified (dumpbin and llvm-readobj unavailable)' | Tee-Object $log
             }
