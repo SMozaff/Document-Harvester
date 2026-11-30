@@ -9,8 +9,10 @@ on:
     paths:
       - 'crates/dh-ocr-spike/**'
       - 'docs/OCR_BINDING_SPIKE.md'
+      - 'docs/DEPENDENCIES.md'
       - '.github/workflows/ocr-spike.yml'
       - 'scripts/ocr-spike/**'
+      - 'vcpkg.json'
 
 permissions:
   contents: read
@@ -19,6 +21,8 @@ env:
   TESSDATA_COMMIT: 87416418657359cb625c412a48b6e1d6d41c29bd
   TESSERACT_VERSION: 5.5.4
   LEPTONICA_VERSION: 1.86.0
+  VCPKG_BASELINE: f116e96adc14724101579838bd227b6ebb766d4a
+  VCPKG_TRIPLET: x64-windows-static-md
 
 jobs:
   probe:
@@ -50,11 +54,11 @@ jobs:
         if: runner.os == 'Linux' && matrix.mode == 'self-built'
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang cmake ninja-build pkg-config jq util-linux
       - name: Install Windows self-built tools
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
         shell: pwsh
         run: choco install ninja --no-progress -y
       - name: Build pinned native OCR libraries
-        if: matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
+        if: runner.os == 'Linux' && matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/ocr-native"
@@ -62,35 +66,56 @@ jobs:
             PREFIX="$RUNNER_TEMP/ocr-native" bash scripts/ocr-spike/build-native.sh
             echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib/pkgconfig:$RUNNER_TEMP/ocr-native/tesseract/lib/pkgconfig" >> "$GITHUB_ENV"
             echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ocr-native/leptonica/lib:$RUNNER_TEMP/ocr-native/tesseract/lib" >> "$GITHUB_ENV"
+            printf '%s\n' \
+              'BINDGEN_EXTRA_CLANG_ARGS=-include stdatomic.h' \
+              'BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_gnu=-include stdatomic.h' \
+              'BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu=-include stdatomic.h' >> "$GITHUB_ENV"
           else
             echo 'Windows native build is performed by the PowerShell step.'
           fi
-      - name: Build pinned native OCR libraries (Windows)
+      - name: Cache pinned Windows vcpkg dependencies
+        if: runner.os == 'Windows' && matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}\vcpkg\installed
+            ${{ runner.temp }}\vcpkg-binary-cache
+          key: ocr-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_BASELINE }}-${{ env.VCPKG_TRIPLET }}-${{ hashFiles('vcpkg.json') }}
+      - name: Install pinned Windows vcpkg dependencies
         if: matrix.os == 'windows-latest' && matrix.mode == 'self-built' && matrix.candidate != 'tesseract-rs' && matrix.candidate != 'tesseract-rs-previous'
         shell: pwsh
         run: |
-          .\scripts\ocr-spike\build-native.ps1
-          Add-Content $env:GITHUB_ENV "TESSERACT_INCLUDE_PATHS=$env:RUNNER_TEMP\ocr-native\tesseract\include,$env:RUNNER_TEMP\ocr-native\leptonica\include"
-          Add-Content $env:GITHUB_ENV "TESSERACT_LINK_PATHS=$env:RUNNER_TEMP\ocr-native\tesseract\lib,$env:RUNNER_TEMP\ocr-native\leptonica\lib"
-          Add-Content $env:GITHUB_ENV "TESSERACT_LINK_LIBS=tesseract,leptonica"
-          Add-Content $env:GITHUB_ENV "LEPTONICA_INCLUDE_PATH=$env:RUNNER_TEMP\ocr-native\leptonica\include"
-          Add-Content $env:GITHUB_ENV "LEPTONICA_LINK_PATHS=$env:RUNNER_TEMP\ocr-native\leptonica\lib"
-          Add-Content $env:GITHUB_ENV "LEPTONICA_LINK_LIBS=leptonica"
-        env:
-          PREFIX: ${{ runner.temp }}\ocr-native
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          if (-not (Test-Path (Join-Path $root 'vcpkg.exe'))) {
+            New-Item -ItemType Directory -Force $root | Out-Null
+            git -C $root init
+            git -C $root remote add origin https://github.com/microsoft/vcpkg.git
+            git -C $root fetch --depth 1 origin $env:VCPKG_BASELINE
+            git -C $root checkout --detach FETCH_HEAD
+            & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
+          }
+          Add-Content $env:GITHUB_ENV "VCPKG_ROOT=$root"
+          Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_TRIPLET=$env:VCPKG_TRIPLET"
+          Add-Content $env:GITHUB_ENV "VCPKG_FEATURE_FLAGS=manifests,binarycaching"
+          Add-Content $env:GITHUB_ENV "VCPKG_BINARY_SOURCES=clear;files,$env:RUNNER_TEMP\vcpkg-binary-cache,readwrite"
+          $installRoot = Join-Path $root 'installed'
+          & (Join-Path $root 'vcpkg.exe') install "--x-manifest-root=$env:GITHUB_WORKSPACE" "--x-install-root=$installRoot" "--triplet=$env:VCPKG_TRIPLET" --clean-after-build
       - name: Fetch pinned tessdata_fast models
         shell: bash
         env:
           TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
         run: bash scripts/ocr-spike/fetch-models.sh
       - name: Run candidate probe (Unix)
-        if: runner.os == 'Linux'
+        if: always() && runner.os == 'Linux'
         shell: bash
         env:
           TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
           TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
           CANDIDATE: ${{ matrix.candidate }}
           MODE: ${{ matrix.mode }}
+          BINDGEN_EXTRA_CLANG_ARGS: '-include stdatomic.h'
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_gnu: '-include stdatomic.h'
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu: '-include stdatomic.h'
         run: |
           set +e
           mkdir -p "$RUNNER_TEMP/ocr-result"
@@ -128,7 +153,7 @@ jobs:
           json.dump({'platform': f"{platform.system()}-{platform.machine()}", 'candidate': candidate, 'mode': os.environ['MODE'], 'status': status, 'exit_code': code}, open(out, 'w'), indent=2)
           PY
       - name: Run candidate probe (Windows)
-        if: runner.os == 'Windows'
+        if: always() && runner.os == 'Windows'
         shell: pwsh
         env:
           TESSDATA_DIR: ${{ runner.temp }}\ocr-tessdata
@@ -151,6 +176,28 @@ jobs:
           }
           $resultStatus = if ($env:MODE -eq 'system') {'not-applicable'} elseif ($env:CANDIDATE -eq 'tesseract-rs' -or $env:CANDIDATE -eq 'tesseract-rs-previous') {'reject'} elseif ($status -eq 0) {'pass'} else {'fail'}
           @{ platform = "Windows-$env:PROCESSOR_ARCHITECTURE"; candidate = $env:CANDIDATE; mode = $env:MODE; status = $resultStatus; exit_code = $status } | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\ocr-result\result.json"
+      - name: Inspect Windows native dependencies
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          $log = "$env:RUNNER_TEMP\ocr-result\native-dependencies.log"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ocr-result" | Out-Null
+          if ($env:MODE -eq 'self-built' -and ($env:CANDIDATE -eq 'leptess' -or $env:CANDIDATE -eq 'tesseract')) {
+            $probeDir = if ($env:CANDIDATE -eq 'leptess') { 'crates\dh-ocr-spike\candidates\leptess-probe' } else { 'crates\dh-ocr-spike\candidates\tesseract-probe' }
+            $exe = Join-Path $probeDir "target\debug\dh-ocr-$($env:CANDIDATE)-probe.exe"
+            if (Get-Command dumpbin -ErrorAction SilentlyContinue) {
+              dumpbin /dependents $exe 2>&1 | Tee-Object $log
+            } elseif (Get-Command llvm-readobj -ErrorAction SilentlyContinue) {
+              llvm-readobj --needed-libs $exe 2>&1 | Tee-Object $log
+            } else {
+              'native_dependency_inspection=not-verified (dumpbin and llvm-readobj unavailable)' | Tee-Object $log
+            }
+          } else {
+            'native_dependency_inspection=not-applicable' | Tee-Object $log
+          }
       - name: Upload probe result and logs
         if: always()
         uses: actions/upload-artifact@v4
