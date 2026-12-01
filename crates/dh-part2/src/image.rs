@@ -6,8 +6,24 @@ use dh_part1::renderer::{PageRenderer, PdfiumRenderer};
 use image::{DynamicImage, GrayImage, ImageBuffer, ImageFormat, Luma, RgbaImage};
 
 pub const DEFAULT_OCR_DPI: u32 = 300;
-pub const RULING_KERNEL_PX_AT_300_DPI: u32 = 40;
 const DARK_THRESHOLD: u8 = 160;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RulingLineOptions {
+    pub span_ratio: f32,
+    pub threshold: u8,
+    pub dilation_px: u32,
+}
+
+impl Default for RulingLineOptions {
+    fn default() -> Self {
+        Self {
+            span_ratio: 0.85,
+            threshold: 220,
+            dilation_px: 2,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageAcquisition {
@@ -251,77 +267,109 @@ pub fn grayscale_from_rgba(bytes: &[u8], width: u32, height: u32) -> Result<Gray
 }
 
 pub fn remove_ruling_lines(image: &mut GrayImage, dpi: u32) {
-    let kernel = ((RULING_KERNEL_PX_AT_300_DPI as u64 * u64::from(dpi) + 150) / 300).max(3) as u32;
-    let horizontal = line_pixels(image, kernel, true);
-    let vertical = line_pixels(image, kernel, false);
-    for (x, y) in horizontal.into_iter().chain(vertical) {
-        image.put_pixel(x, y, Luma([255]));
-    }
+    let _ = dpi;
+    remove_ruling_lines_with_options(image, RulingLineOptions::default());
 }
 
-fn line_pixels(image: &GrayImage, kernel: u32, horizontal: bool) -> Vec<(u32, u32)> {
-    let (major, minor) = if horizontal {
-        (image.width(), image.height())
-    } else {
-        (image.height(), image.width())
-    };
-    let mut marked = Vec::new();
-    for minor_index in 0..minor {
-        let mut start = None;
-        for major_index in 0..=major {
-            let dark = major_index < major
-                && image.get_pixel(
-                    if horizontal { major_index } else { minor_index },
-                    if horizontal { minor_index } else { major_index },
-                )[0] < DARK_THRESHOLD;
-            if dark && start.is_none() {
-                start = Some(major_index);
-            }
-            if (!dark || major_index == major) && start.is_some() {
-                let begin = start.take().unwrap();
-                let length = major_index - begin;
-                if length >= kernel {
-                    for index in begin..major_index {
-                        let (x, y) = if horizontal {
-                            (index, minor_index)
-                        } else {
-                            (minor_index, index)
-                        };
-                        if perpendicular_run(image, x, y, horizontal) < 8 {
-                            marked.push((x, y));
-                        }
-                    }
+pub fn remove_ruling_lines_with_options(image: &mut GrayImage, options: RulingLineOptions) {
+    assert!((0.0..=1.0).contains(&options.span_ratio));
+    let source = image.clone();
+    let rows = ruling_rows(&source, options);
+    let columns = ruling_columns(&source, options);
+    let mut marked = std::collections::HashSet::new();
+    for row in rows {
+        let start = row.saturating_sub(options.dilation_px);
+        let end = (row + options.dilation_px).min(source.height().saturating_sub(1));
+        for y in start..=end {
+            for x in 0..source.width() {
+                if perpendicular_run(&source, x, y, true, options.threshold) < 8 {
+                    marked.insert((x, y));
                 }
             }
         }
     }
-    marked
+    for column in columns {
+        let start = column.saturating_sub(options.dilation_px);
+        let end = (column + options.dilation_px).min(source.width().saturating_sub(1));
+        for x in start..=end {
+            for y in 0..source.height() {
+                if perpendicular_run(&source, x, y, false, options.threshold) < 8 {
+                    marked.insert((x, y));
+                }
+            }
+        }
+    }
+    for (x, y) in marked {
+        image.put_pixel(x, y, Luma([255]));
+    }
 }
 
-fn perpendicular_run(image: &GrayImage, x: u32, y: u32, horizontal: bool) -> u32 {
+fn ruling_rows(image: &GrayImage, options: RulingLineOptions) -> Vec<u32> {
+    (0..image.height())
+        .filter(|&y| {
+            longest_run(image, y, true, options.threshold) as f32
+                >= image.width() as f32 * options.span_ratio
+        })
+        .collect()
+}
+
+fn ruling_columns(image: &GrayImage, options: RulingLineOptions) -> Vec<u32> {
+    (0..image.width())
+        .filter(|&x| {
+            longest_run(image, x, false, options.threshold) as f32
+                >= image.height() as f32 * options.span_ratio
+        })
+        .collect()
+}
+
+fn longest_run(image: &GrayImage, line: u32, horizontal: bool, threshold: u8) -> u32 {
+    let length = if horizontal {
+        image.width()
+    } else {
+        image.height()
+    };
+    let mut longest = 0;
+    let mut current = 0;
+    for index in 0..length {
+        let pixel = if horizontal {
+            image.get_pixel(index, line)
+        } else {
+            image.get_pixel(line, index)
+        };
+        if pixel[0] <= threshold {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    longest
+}
+
+fn perpendicular_run(image: &GrayImage, x: u32, y: u32, horizontal: bool, threshold: u8) -> u32 {
     let (mut before, mut after) = (0, 0);
     if horizontal {
         for yy in (0..y).rev() {
-            if image.get_pixel(x, yy)[0] >= DARK_THRESHOLD {
+            if image.get_pixel(x, yy)[0] > threshold {
                 break;
             }
             before += 1;
         }
         for yy in y + 1..image.height() {
-            if image.get_pixel(x, yy)[0] >= DARK_THRESHOLD {
+            if image.get_pixel(x, yy)[0] > threshold {
                 break;
             }
             after += 1;
         }
     } else {
         for xx in (0..x).rev() {
-            if image.get_pixel(xx, y)[0] >= DARK_THRESHOLD {
+            if image.get_pixel(xx, y)[0] > threshold {
                 break;
             }
             before += 1;
         }
         for xx in x + 1..image.width() {
-            if image.get_pixel(xx, y)[0] >= DARK_THRESHOLD {
+            if image.get_pixel(xx, y)[0] > threshold {
                 break;
             }
             after += 1;
@@ -467,7 +515,7 @@ mod tests {
         assert_eq!(image.get_pixel(20, 29)[0], 255);
     }
     #[test]
-    fn lines_inside_image_are_removed_only_when_supported() {
+    fn short_lines_inside_cells_are_not_removed() {
         let mut image = blank(100, 100);
         for y in 45..49 {
             for x in 10..90 {
@@ -475,7 +523,38 @@ mod tests {
             }
         }
         remove_ruling_lines(&mut image, 300);
-        assert_eq!(image.get_pixel(40, 47)[0], 255);
+        assert_eq!(image.get_pixel(40, 47)[0], 10);
+    }
+
+    #[test]
+    fn full_height_lines_are_removed() {
+        let mut image = blank(50, 100);
+        for y in 0..100 {
+            image.put_pixel(25, y, Luma([0]));
+        }
+        remove_ruling_lines(&mut image, 300);
+        assert_eq!(image.get_pixel(25, 50)[0], 255);
+    }
+
+    #[test]
+    fn long_persian_like_connecting_stroke_without_a_rule_is_preserved() {
+        let mut image = blank(100, 20);
+        for x in 20..80 {
+            image.put_pixel(x, 10, Luma([0]));
+        }
+        remove_ruling_lines(&mut image, 300);
+        assert_eq!(image.get_pixel(50, 10)[0], 0);
+    }
+
+    #[test]
+    fn thin_gray_full_span_rule_is_removed_at_documented_threshold() {
+        let mut image = blank(100, 20);
+        for x in 0..100 {
+            image.put_pixel(x, 0, Luma([190]));
+        }
+        remove_ruling_lines(&mut image, 300);
+        assert_eq!(image.get_pixel(50, 0)[0], 255);
+        assert_eq!(image.get_pixel(50, 1)[0], 255);
     }
     #[test]
     fn white_margin_preserves_source_pixels() {
