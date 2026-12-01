@@ -5,10 +5,13 @@ on:
   push:
     branches:
       - 'stage/o1b-**'
+      - 'fix/o2b-**'
   pull_request:
     paths:
       - 'crates/dh-ocr-spike/**'
+      - 'crates/dh-part2/**'
       - 'docs/OCR_BINDING_SPIKE.md'
+      - 'docs/OCR_PREPROCESSING.md'
       - 'docs/DEPENDENCIES.md'
       - '.github/workflows/ocr-spike.yml'
       - 'scripts/ocr-spike/**'
@@ -205,6 +208,101 @@ jobs:
           name: ocr-spike-${{ matrix.os }}-${{ matrix.candidate }}-${{ matrix.mode }}
           path: ${{ runner.temp }}/ocr-result
           if-no-files-found: error
+
+  preprocessing:
+    name: 'O2 preprocessing / ${{ matrix.os }}'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install Linux OCR dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config clang libleptonica-dev libtesseract-dev tesseract-ocr-eng tesseract-ocr-fas
+      - name: Cache pinned Windows vcpkg dependencies
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}\vcpkg\installed
+            ${{ runner.temp }}\vcpkg-binary-cache
+          key: o2b-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_BASELINE }}-${{ env.VCPKG_TRIPLET }}-${{ hashFiles('vcpkg.json') }}
+      - name: Install pinned Windows vcpkg dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          if (-not (Test-Path (Join-Path $root 'vcpkg.exe'))) {
+            New-Item -ItemType Directory -Force $root | Out-Null
+            git -C $root init
+            git -C $root remote add origin https://github.com/microsoft/vcpkg.git
+            git -C $root fetch --depth 1 origin $env:VCPKG_BASELINE
+            git -C $root checkout --detach FETCH_HEAD
+            & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
+          }
+          Add-Content $env:GITHUB_ENV "VCPKG_ROOT=$root"
+          Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_TRIPLET=$env:VCPKG_TRIPLET"
+          Add-Content $env:GITHUB_ENV "VCPKG_FEATURE_FLAGS=manifests,binarycaching"
+          Add-Content $env:GITHUB_ENV "VCPKG_BINARY_SOURCES=clear;files,$env:RUNNER_TEMP\vcpkg-binary-cache,readwrite"
+          & (Join-Path $root 'vcpkg.exe') install "--x-manifest-root=$env:GITHUB_WORKSPACE" "--x-install-root=$root\installed" "--triplet=$env:VCPKG_TRIPLET" --clean-after-build
+      - name: Fetch pinned tessdata_fast models
+        shell: bash
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+        run: bash scripts/ocr-spike/fetch-models.sh
+      - name: Run whole-table PSM 6/11 comparison (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+          OUTPUT_DIR: ${{ runner.temp }}/o2b-psm
+        run: |
+          mkdir -p "$OUTPUT_DIR"
+          cargo run --manifest-path scripts/ocr-spike/whole-table/Cargo.toml -- \
+            PDF_tests/01.pdf vendor/pdfium/linux-x64/libpdfium.so "$TESSDATA_DIR" "$OUTPUT_DIR" \
+            | tee "$OUTPUT_DIR/run.log"
+      - name: Run whole-table PSM 6/11 comparison (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}\ocr-tessdata
+          OUTPUT_DIR: ${{ runner.temp }}\o2b-psm
+        run: |
+          New-Item -ItemType Directory -Force $env:OUTPUT_DIR | Out-Null
+          cargo run --manifest-path scripts/ocr-spike/whole-table/Cargo.toml -- `
+            PDF_tests/01.pdf vendor/pdfium/win-x64/pdfium.dll $env:TESSDATA_DIR $env:OUTPUT_DIR `
+            2>&1 | Tee-Object (Join-Path $env:OUTPUT_DIR 'run.log')
+      - name: Upload whole-table PSM evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: o2b-psm-${{ matrix.os }}
+          path: ${{ runner.temp }}/o2b-psm
+          if-no-files-found: warn
+      - name: Run ignored O2 fixture test (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+          TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
+        run: cargo test --locked -p dh-part2 --test fixture_ocr -- --ignored --nocapture
+      - name: Run ignored O2 fixture test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
+          TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
+        run: cargo test --locked -p dh-part2 --test fixture_ocr -- --ignored --nocapture
 
   aggregate:
     name: Aggregate OCR spike results

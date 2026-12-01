@@ -1,0 +1,12 @@
+[package]
+name = "dh-whole-table-psm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+dh-part1 = { path = "../../../crates/dh-part1" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tesseract = { version = "=0.15.2", default-features = false }
