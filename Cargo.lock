@@ -1319,6 +1319,7 @@ dependencies = [
  "dh-ir",
  "dh-part1",
  "dh-writer",
+ "image",
 ]
 
 [[package]]

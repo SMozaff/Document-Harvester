@@ -237,6 +237,14 @@ The corrective route is vcpkg manifest mode through the committed `vcpkg.json`. 
 
 Run 46490147810 confirmed that both Windows vcpkg candidate jobs compile and execute the 11-crop probe. Each recorded 4/11 exact draft matches; the Windows native dependency inspection was not valid in that run because the step omitted its matrix metadata and therefore classified every record as `not-applicable`. The same run's Linux system jobs passed with 5/11 exact draft matches, while Linux self-built jobs failed in bindgen on Leptonica's `atomic_int` declaration because `stdatomic.h` was not included. The follow-up exports `BINDGEN_EXTRA_CLANG_ARGS=-include=stdatomic.h` and supplies the Windows inspection metadata. No candidate is adopted.
 
+### O2 image acquisition and preprocessing
+
+| Component | Exact version | Role | License / source evidence | Platform and offline notes | Status |
+|---|---:|---|---|---|---|
+| `image` | `0.25.10` resolved from `0.25` | RGBA-to-grayscale conversion, pixel operations, white padding, PNG encoding and crop support in `dh-part2` | MIT or Apache-2.0; crates.io package; default features disabled and only the `png` feature enabled | Pure Rust; no native runtime or network requirement | Adopted for O2 preprocessing; real-engine OCR and release-artifact evidence remain separate gates |
+
+The O2 dependency is deliberately limited to the `png` feature. PDFium remains the only page renderer. No OCR engine dependency is added to `dh-part2` in this stage; the selected `tesseract 0.15.2` binding remains recorded under O1/D27 and is not silently promoted into production here.
+
 ## Release installer build tools (D20; code written, verification pending)
 
 D20 (owner-approved 25 November 2026) requires an installer per platform: MSI
