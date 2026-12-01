@@ -10,3 +10,4 @@ dh-ir = { path = "../dh-ir" }
 dh-core = { path = "../dh-core" }
 dh-writer = { path = "../dh-writer" }
 dh-part1 = { path = "../dh-part1" }
+image = { version = "0.25", default-features = false, features = ["png"] }
