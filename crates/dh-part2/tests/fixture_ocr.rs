@@ -27,6 +27,12 @@ fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates/dh-ocr-spike/fixtures")
 }
 
+#[cfg(not(windows))]
+const FIXTURE_DILATION_PX: u32 = 3;
+
+#[cfg(windows)]
+const FIXTURE_DILATION_PX: u32 = 2;
+
 fn ocr(
     path: &std::path::Path,
     tessdata: &std::path::Path,
@@ -48,14 +54,16 @@ fn preprocess(
     output: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut image: GrayImage = image::open(path)?.to_luma8();
-    // The owner fixture exploration requires one additional raster row around
-    // the anti-aliased border; the public default remains dilation_px = 2.
+    // Local Linux Tesseract 5.3.4 requires one additional raster row around
+    // the anti-aliased border. Windows Tesseract 5.5.4 over-erases
+    // oil_producer at three pixels, so it uses the public two-pixel default.
+    // Neither setting is Water-specific.
     dh_part2::image::remove_ruling_lines_with_options(
         &mut image,
         dh_part2::image::RulingLineOptions {
             span_ratio: 0.85,
             threshold: 220,
-            dilation_px: 3,
+            dilation_px: FIXTURE_DILATION_PX,
         },
     );
     image.save(output)?;

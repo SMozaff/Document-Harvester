@@ -40,7 +40,7 @@ The uncommitted baseline harness used Tesseract `5.3.4`, `fas+eng` from `/usr/sh
 
 The ignored Rust integration test is `crates/dh-part2/tests/fixture_ocr.rs`. It uses the selected `tesseract 0.15.2` binding, an explicit `TESSDATA_DIR`, PSM 7, and the checked-in `crops.json` expectations. It prints the unprocessed baseline count, asserts the seven non-Water cells, and reports—but never asserts—the four Water cells.
 
-Because the local Tesseract 5.3.4 fixture run still produced one leading digit on the customer crop with the public two-pixel default, the real-fixture test uses an explicit `RulingLineOptions` override of `dilation_px = 3`. The public default remains the designated `dilation_px = 2`; this is a disclosed fixture-specific deviation, not a Water-specific fix. With that override, the local selected-binding run passed all seven exact assertions:
+Because the local Tesseract 5.3.4 fixture run still produced one leading digit on the customer crop with the public two-pixel default, the non-Windows real-fixture test uses an explicit `RulingLineOptions` override of `dilation_px = 3`. Windows CI uses the public `dilation_px = 2`: its Tesseract 5.5.4 run returned empty text for `oil_producer.png` with three-pixel dilation, while two pixels avoids that over-erasure. The public production default remains `dilation_px = 2`; these are disclosed fixture-test deviations, not Water-specific fixes. With the platform-appropriate override, the local/Linux and Windows fixture runs are expected to pass all seven exact assertions:
 
 | Crop | Unprocessed | New span-relative preprocessing |
 |---|---:|---:|
@@ -78,7 +78,7 @@ The comparison could not be completed locally because this sandbox is `aarch64` 
 
 `.github/workflows/ocr-spike.yml` now includes an `O2 preprocessing / <platform>` matrix for `ubuntu-22.04` and `windows-latest`. Linux installs the D27 apt packages; Windows uses the D27 vcpkg baseline `f116e96adc14724101579838bd227b6ebb766d4a` and `x64-windows-static-md`. Both fetch the pinned `tessdata_fast` models and run the ignored fixture test with an explicit tessdata directory. Linux ARM64 is not included because PDFium is informational/unsupported there.
 
-No O2b CI run URL or cross-platform result exists yet at the time of this commit. The branch must not be treated as accepted until the real-engine test passes on both Linux x64 and Windows x64 and the PSM 6/11 table evidence is recorded.
+The first O2b run was [run 46718790204](https://github.com/SMozaff/Document-Harvester/actions/runs/46718790204). Linux x64 passed both the preprocessing fixture and whole-table harness. Windows x64 passed dependency installation and the whole-table harness but failed the fixture because the Linux three-pixel override over-erased `oil_producer.png`; this is corrected by the platform-specific test override above. A replacement run is required before acceptance.
 
 ## Limitations and owner questions
 
