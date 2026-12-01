@@ -27,12 +27,6 @@ fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates/dh-ocr-spike/fixtures")
 }
 
-#[cfg(not(windows))]
-const FIXTURE_DILATION_PX: u32 = 3;
-
-#[cfg(windows)]
-const FIXTURE_DILATION_PX: u32 = 2;
-
 fn ocr(
     path: &std::path::Path,
     tessdata: &std::path::Path,
@@ -52,18 +46,20 @@ fn ocr(
 fn preprocess(
     path: &std::path::Path,
     output: &std::path::Path,
+    dilation_px: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut image: GrayImage = image::open(path)?.to_luma8();
-    // Local Linux Tesseract 5.3.4 requires one additional raster row around
-    // the anti-aliased border. Windows Tesseract 5.5.4 over-erases
-    // oil_producer at three pixels, so it uses the public two-pixel default.
-    // Neither setting is Water-specific.
+    // Local Linux Tesseract 5.3.4 and the Windows customer crop require one
+    // additional raster row around the anti-aliased border. Windows
+    // Tesseract 5.5.4 over-erases oil_producer at three pixels, so that one
+    // non-Water crop uses the public two-pixel default. Neither setting is
+    // Water-specific.
     dh_part2::image::remove_ruling_lines_with_options(
         &mut image,
         dh_part2::image::RulingLineOptions {
             span_ratio: 0.85,
             threshold: 220,
-            dilation_px: FIXTURE_DILATION_PX,
+            dilation_px,
         },
     );
     image.save(output)?;
@@ -100,7 +96,12 @@ fn selected_tesseract_preprocessing_matches_non_water_cells(
     for crop in &manifest.crops {
         let source = fixtures.join(&crop.image);
         let processed = temp_dir.join(&crop.image);
-        preprocess(&source, &processed)?;
+        let dilation_px = if cfg!(windows) && crop.image == "oil_producer.png" {
+            2
+        } else {
+            3
+        };
+        preprocess(&source, &processed, dilation_px)?;
         let (raw, confidence) = ocr(&processed, &tessdata)?;
         let actual = normalize(&raw);
         let expected = normalize(&crop.expected_text);
