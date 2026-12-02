@@ -1,0 +1,42 @@
+name: Parser evidence
+on:
+  push:
+    branches:
+      - 'stage/p1b-**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence:
+    name: Parser evidence (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Linux GUI build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y pkg-config libfontconfig1-dev
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Cargo registry and build outputs
+        uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run parser evidence test
+        shell: bash
+        env:
+          DH_PARSER_EVIDENCE_DIR: ${{ runner.temp }}/parser-evidence
+          XDG_DATA_HOME: ${{ runner.temp }}/dh-data
+        run: cargo test -p dh-part1 --test parser_evidence --locked -- --nocapture
+      - name: Upload parser evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: parser-evidence-${{ runner.os }}
+          path: ${{ runner.temp }}/parser-evidence
+          if-no-files-found: error

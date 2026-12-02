@@ -284,6 +284,90 @@ fn every_owner_pdf_run_is_accounted_for_exactly_once() {
     }
 }
 
+#[test]
+fn sample_pages_hidden_text_cleanup_acceptance() {
+    let extractor = extractor();
+    let path = owner_pdf("01.pdf");
+    let expected = [
+        (1, ["10.78", "14", "16.48"]),
+        (3, ["7.21", "13.8", "16.17"]),
+        (5, ["6.08", "13.9", "14.62"]),
+    ];
+    for (page, values) in expected {
+        let extraction = extractor
+            .extract_page(&path, page)
+            .expect("extract sample page");
+        let reconstructed = grid::reconstruct_page_with_rulings(
+            page,
+            &extraction.runs,
+            &extraction.rulings,
+            &options(),
+        )
+        .expect("reconstruct sample page");
+        let cells: Vec<_> = reconstructed
+            .blocks
+            .iter()
+            .flat_map(|block| &block.rows)
+            .flatten()
+            .collect();
+        assert!(
+            cells.iter().all(|cell| {
+                let text = cell.text.as_deref().unwrap_or_default();
+                !text.trim().is_empty()
+                    && !text.chars().any(|ch| ch.is_control())
+                    && !text.contains("Value")
+            }),
+            "page {page} contains a whitespace/control/Value cell"
+        );
+        for value in values {
+            assert!(
+                cells.iter().any(|cell| cell.text.as_deref() == Some(value)),
+                "page {page} missing {value}"
+            );
+        }
+        for row in reconstructed.blocks.iter().flat_map(|block| &block.rows) {
+            let method = row
+                .iter()
+                .any(|cell| cell.text.as_deref() == Some("ASTM D6595"));
+            let unit = row.iter().any(|cell| cell.text.as_deref() == Some("PPM"));
+            assert!(
+                !(method && unit && row.len() == 1),
+                "page {page} fused Method and Unit"
+            );
+        }
+        let suspect_cells = cells.iter().filter(|cell| {
+            cell.text.as_deref().is_some_and(|text| {
+                text.chars()
+                    .any(|ch| ('\u{0600}'..='\u{06ff}').contains(&ch))
+            })
+        });
+        for cell in suspect_cells {
+            let bbox = cell.bbox.expect("cell bbox");
+            assert!(
+                reconstructed.warnings.iter().any(|warning| {
+                    warning.reason == "text-layer-suspect"
+                        && warning.bbox.x0 <= bbox.x1
+                        && warning.bbox.x1 >= bbox.x0
+                        && warning.bbox.y0 <= bbox.y1
+                        && warning.bbox.y1 >= bbox.y0
+                }),
+                "page {page} Farsi cell was not flagged"
+            );
+        }
+        if page == 1 {
+            assert_eq!(
+                extraction
+                    .diagnostics
+                    .iter()
+                    .filter(|diagnostic| diagnostic.starts_with("hidden text ignored: Value"))
+                    .count(),
+                4,
+                "page 1 must drop exactly four hidden Value objects"
+            );
+        }
+    }
+}
+
 /// Minimal PDF with a 1x1 image XObject and no text operators. This is a
 /// behavioural fixture only; it is not used as extraction accuracy evidence.
 fn image_only_pdf() -> Vec<u8> {
