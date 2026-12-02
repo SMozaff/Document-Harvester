@@ -308,3 +308,9 @@ This section supersedes the dated status narrative that previously followed the 
 **Dependency truth:** Production PDF path is owner-approved bundled PDFium via `pdfium-render 0.9.6`; `dh-pdf-spike` is research only. Production XLSX writer is `rust_xlsxwriter 0.104.0`; `calamine 0.38.0` is the independent read-back verifier. `umya-spreadsheet 3.1.1` is only in `dh-xlsx-spike`; the old `zip 8.6.0` advisory narrative refers to that historical candidate path, not the production release writer.
 
 Do not mark a stage accepted solely because code is merged or CI passes. Update the task row, this section and [REPOSITORY_STATUS.md](REPOSITORY_STATUS.md) together when evidence changes.
+
+## P1 parser cleanup stage record — 2 December 2026
+
+Branch: `stage/p1-parser-cleanup`, based on `origin/main` SHA `0c50466f949fb107736959aebdff1f586a720008`. Implemented generated-character filtering and diagnostics, PDFium path-derived ruling evidence and ruling-aware reconstruction, suspect text-layer warnings, page diagnostics projected into region warnings, and compatibility-preserving reconstruction APIs. Synthetic core tests cover ruling splitting and suspect warnings. See [PARSER_CLEANUP.md](PARSER_CLEANUP.md) and D29.
+
+Verification: `cargo fmt --all -- --check`, focused `cargo check --locked`, and core/IR/Part 1/Part 3 compilation passed. Focused unit tests passed for dh-core; PDFium-dependent tests are blocked on this ARM64 sandbox because `vendor/pdfium/linux-arm64/libpdfium.so` is absent. The full workspace build is consequently unverified locally for the same documented reason. The checked-in page-1 baseline remains PDFium-derived regression evidence rather than independent ground truth. Hidden-text pixel verification and sample-page acceptance require a supported PDFium platform/CI run; geometry candidates are retained with `hidden_text_unverified` rather than dropped when that verification is unavailable.

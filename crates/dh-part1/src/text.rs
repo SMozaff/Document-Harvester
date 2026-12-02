@@ -9,7 +9,7 @@ use std::{path::Path, sync::Arc};
 
 use dh_ir::{
     BBox, DhError, FontIdentity, OrderEvidenceSource, PageTextExtraction, PositionedTextRun,
-    Result, TextOrder, TextRunOrder,
+    Result, RulingLine, RulingSet, TextOrder, TextRunOrder,
 };
 use pdfium_render::prelude::*;
 
@@ -64,6 +64,8 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 page_box,
                 rotation_degrees,
                 runs: Vec::new(),
+                rulings: extract_rulings(&page),
+                diagnostics: Vec::new(),
                 unsupported_reason: Some(
                     "no digital text on page; image-only and blank pages are unsupported"
                         .to_owned(),
@@ -72,6 +74,7 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
         }
 
         let mut observed = Vec::new();
+        let mut generated_character_count = 0usize;
         for character in text_page.chars().iter() {
             let bounds = character.tight_bounds().map_err(pdf_error)?;
             let bbox = BBox {
@@ -80,6 +83,12 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 x1: f64::from(bounds.right().value),
                 y1: f64::from(bounds.top().value),
             };
+            if (bbox.x1 - bbox.x0).abs() <= f64::EPSILON
+                && (bbox.y1 - bbox.y0).abs() <= f64::EPSILON
+            {
+                generated_character_count += 1;
+                continue;
+            }
             let font_name = character.font_name();
             let font_size_points = f64::from(character.unscaled_font_size().value);
             let weight = character
@@ -151,14 +160,77 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
             runs.push(make_run(page_number, &group));
         }
 
+        let mut diagnostics = if generated_character_count == 0 {
+            Vec::new()
+        } else {
+            vec![format!(
+                "{generated_character_count} generated line-break/space characters ignored"
+            )]
+        };
+        for first in 0..runs.len() {
+            for second in (first + 1)..runs.len() {
+                if same_baseline_overlap(&runs[first], &runs[second]) {
+                    diagnostics.push(format!(
+                        "hidden_text_unverified: overlapping runs '{}' and '{}'",
+                        runs[first].text, runs[second].text
+                    ));
+                }
+            }
+        }
         Ok(PageTextExtraction {
             page: page_number,
             page_box,
             rotation_degrees,
             runs,
+            rulings: extract_rulings(&page),
+            diagnostics,
             unsupported_reason: None,
         })
     }
+}
+
+fn extract_rulings(page: &PdfPage<'_>) -> RulingSet {
+    let mut rulings = RulingSet::default();
+    for object in page.objects().iter() {
+        let Some(path) = object.as_path_object() else {
+            continue;
+        };
+        if !path.is_stroked().unwrap_or(false) {
+            continue;
+        }
+        let stroke_width = f64::from(object.stroke_width().unwrap_or(PdfPoints::ZERO).value);
+        let mut current = None;
+        for segment in path.segments().iter() {
+            let point = segment.point();
+            match segment.segment_type() {
+                PdfPathSegmentType::MoveTo => current = Some(point),
+                PdfPathSegmentType::LineTo => {
+                    if let Some(start) = current {
+                        let start = (f64::from(start.0.value), f64::from(start.1.value));
+                        let end = (f64::from(point.0.value), f64::from(point.1.value));
+                        let dx = (end.0 - start.0).abs();
+                        let dy = (end.1 - start.1).abs();
+                        if dy <= 0.25 && dx > 0.25 {
+                            rulings.horizontal.push(RulingLine {
+                                start,
+                                end,
+                                stroke_width,
+                            });
+                        } else if dx <= 0.25 && dy > 0.25 {
+                            rulings.vertical.push(RulingLine {
+                                start,
+                                end,
+                                stroke_width,
+                            });
+                        }
+                    }
+                    current = Some(point);
+                }
+                _ => {}
+            }
+        }
+    }
+    rulings
 }
 
 #[derive(Clone)]
@@ -173,6 +245,17 @@ struct ObservedChar {
     bold: bool,
     angle_degrees: f32,
     has_unicode_error: bool,
+}
+
+fn same_baseline_overlap(left: &PositionedTextRun, right: &PositionedTextRun) -> bool {
+    if (left.bbox.y0 - right.bbox.y0).abs() >= 1.0 {
+        return false;
+    }
+    let overlap = (left.bbox.x1.min(right.bbox.x1) - left.bbox.x0.max(right.bbox.x0)).max(0.0);
+    let smaller_width = (left.bbox.x1 - left.bbox.x0)
+        .min(right.bbox.x1 - right.bbox.x0)
+        .max(f64::MIN_POSITIVE);
+    overlap / smaller_width >= 0.5
 }
 
 fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
