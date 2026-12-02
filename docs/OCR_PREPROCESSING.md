@@ -1,85 +1,122 @@
 # O2 OCR image acquisition and preprocessing
 
-## Scope and base
+## O2c scope and base
 
-O2b is based on merged O2 PR #76, commit `b9f9f7ff36f270e827a5ae04c0b8517a6d3aba8b`, and is implemented on `fix/o2b-line-removal`. The implementation remains limited to acquisition and preprocessing; it does not finalize OCR backend integration, table reconstruction, warning plumbing, Water handling, or release packaging.
+O2c is based on current `origin/main` at `0c50466` (merge of PR #78). It repairs standard CI after the O2b OCR test dependency was merged into the production workspace. The branch is `fix/o2c-ci-repair`. This stage remains limited to image acquisition/preprocessing evidence; O3 and later stages, UI, parser cleanup, Water-specific fixes, and region-mode selection remain out of scope.
 
-## Implemented behavior
+## Production preprocessing defaults
 
-`crates/dh-part2/src/image.rs` renders through the existing `PageRenderer`/bundled PDFium path. It computes 300-DPI dimensions from PDF points, maps lower-left PDF `BBox` coordinates to top-left rendered-pixel coordinates, clamps a region plus margin to the page box, converts RGBA to grayscale, adds a white border, and emits PNG bytes. A configurable memory cap reduces the render DPI and records an `ocr_dpi_reduced:<dpi>` warning in the returned `PageImage`.
+Ruling-line removal is span-relative rather than fixed-length. The public default `RulingLineOptions` is unchanged:
 
-Ruling-line removal is now span-relative rather than fixed-length. The default `RulingLineOptions` are:
+- `span_ratio = 0.85`: a contiguous dark run must cover at least 85% of the crop extent;
+- `threshold = 220`: removes the value-190 anti-aliased gray rule while retaining the white background;
+- `dilation_px = 2`: whitens the detected line and a two-pixel band around it.
 
-- `span_ratio = 0.85`: a row or column must contain a contiguous dark run covering at least 85% of the crop extent;
-- `threshold = 220`: the fixture crops are grayscale and the thin gray customer-cell border has value 190, so 220 removes the anti-aliased rule while retaining ordinary white background;
-- `dilation_px = 2`: whiten the detected line and a two-pixel band around it.
+The perpendicular-run guard preserves glyph strokes that touch or cross a detected rule. `remove_ruling_lines(image, dpi)` is the compatibility/public entry point and exercises these defaults; the DPI argument is retained for compatibility but span-relative detection is DPI-independent.
 
-A perpendicular-run guard preserves long glyph strokes that cross a detected rule. The previous fixed approximately-40-pixel kernel was removed. The public compatibility function `remove_ruling_lines(image, dpi)` remains available; its DPI argument is retained for callers but span-relative detection is DPI-independent.
+The selected binding remains `tesseract 0.15.2`, with `fas+eng`, PSM 7 for the cell fixture, explicit tessdata, and D25 normalization (`U+064A → U+06CC`, `U+0643 → U+06A9`). D24/D27/D28 remain unchanged.
 
-Deskew and Otsu binarization are exposed through explicit image-only entry points and are not applied by ordinary digital-page/cell acquisition.
+## CI repair
 
-## Synthetic evidence
-
-The `dh-part2` image module now has twelve focused tests covering RGBA-buffer validation, white padding, bimodal Otsu separation, full-width and full-height rules, short 60%-span rules, a glyph crossing a ruling line, a 60-pixel Persian-like connecting stroke without a rule, a thin gray value-190 edge rule, and a skewed text-like stroke with sub-threshold noise. The old fixed-kernel expectation that removed an 80%-span interior line was changed to assert preservation because the designated span-relative behavior requires that case to remain.
-
-Local commands and results:
+Before O2c, `tesseract` was an unconditional `dh-part2` dev-dependency. Consequently, standard CI's `cargo clippy --workspace --all-targets --locked -- -D warnings` attempted to build `leptonica-sys` on every runner. The finished main run [46726826230](https://github.com/SMozaff/Document-Harvester/actions/runs/46726826230) failed in all three Clippy jobs at `leptonica-sys v0.4.9`:
 
 ```text
-cargo test -p dh-part2 --all-targets
-12 passed; 0 failed
-
-cargo clippy -p dh-part2 --all-targets -- -D warnings
-passed with no warnings
+failed to run custom build command for leptonica-sys v0.4.9
+pkg-config --libs --cflags lept
+Package lept was not found in the pkg-config search path.
+No package 'lept' found
+The system library `lept` required by crate `leptonica-sys` was not found.
 ```
 
-These are deterministic pixel tests, not OCR accuracy evidence.
-
-## Fixture OCR baseline and result
-
-The uncommitted baseline harness used Tesseract `5.3.4`, `fas+eng` from `/usr/share/tesseract-ocr/5/tessdata`, PSM 7, and D25 normalization (`U+064A → U+06CC`, `U+0643 → U+06A9`). It reproduced the expected unprocessed count of `5/11`.
-
-The ignored Rust integration test is `crates/dh-part2/tests/fixture_ocr.rs`. It uses the selected `tesseract 0.15.2` binding, an explicit `TESSDATA_DIR`, PSM 7, and the checked-in `crops.json` expectations. It prints the unprocessed baseline count, asserts the seven non-Water cells, and reports—but never asserts—the four Water cells.
-
-Because the local Tesseract 5.3.4 fixture run still produced one leading digit on the customer crop with the public two-pixel default, the real-fixture test uses an explicit `RulingLineOptions` override of `dilation_px = 3` for ordinary crops. Windows Tesseract 5.5.4 returned empty text for `oil_producer.png` with three-pixel dilation, so that one non-Water crop uses the public `dilation_px = 2`; the same Windows engine requires three pixels for `customer_name.png`. The public production default remains `dilation_px = 2`; these are disclosed fixture-test deviations, not Water-specific fixes. With the platform-appropriate override, the local/Linux and Windows fixture runs are expected to pass all seven exact assertions:
-
-| Crop | Unprocessed | New span-relative preprocessing |
-|---|---:|---:|
-| Customer name | exact | exact |
-| Device name | exact | exact |
-| Device producer | exact | exact |
-| Sample port | exact | exact |
-| Job/project | exact | exact |
-| Oil name | not exact | exact |
-| Oil producer | not exact | exact |
-| Water 1 | report only | report only |
-| Water 2 | report only | report only |
-| Water 3 | report only | report only |
-| Water 4 | report only | report only |
-| **Count** | **5/11** | **7/7 asserted non-Water; 7/11 overall exact if Water reports are counted against draft strings** |
-
-Local processed Water reports were:
+The reproduction on this ARM64 sandbox, with OCR pkg-config metadata hidden, exited 101 with the same `leptonica-sys`/missing `lept.pc` failure. The host also cannot complete the full workspace command because the vendored Linux ARM64 PDFium artifact is absent; its exact separate error is:
 
 ```text
-water_1 raw=". ۹ OO" normalized=". ۹ OO" confidence=52
-water_2 raw="۱ ae" normalized="۱ ae" confidence=65
-water_3 raw="2." normalized="2." confidence=70
-water_4 raw="ae" normalized="ae" confidence=35
+Linux ARM64 requires the pinned PDFium library at
+vendor/pdfium/linux-arm64/libpdfium.so; stage the chromium/8125 linux-arm64 archive first
 ```
 
-These Water results are intentionally not tuned or asserted. The owner-approved general Water policy remains unchanged.
+O2c makes Tesseract an optional `dh-part2` dependency under the `real-ocr-tests` feature and marks `tests/fixture_ocr.rs` with `required-features = ["real-ocr-tests"]`. The OCR workflow enables that feature after installing its Linux apt or Windows vcpkg native dependencies. `ci.yml` was not changed.
 
-## Whole-table PSM comparison
+## Default-option fixture test
 
-The supported-platform harness is `scripts/ocr-spike/whole-table`. It renders `PDF_tests/01.pdf`, page 1, at 300 DPI, applies the table crop rectangle `(350,150)-(2200,2470)`, and records both OCR text and TSV word boxes for PSM 6 (`PsmSingleBlock`) and PSM 11 (`PsmSparseText`). The O2 CI job runs this harness on Linux x64 and Windows x64 and uploads `page-1.png`, `psm6.txt`, `psm6.tsv`, `psm11.txt`, `psm11.tsv`, and the run log.
+The ignored test at `crates/dh-part2/tests/fixture_ocr.rs` now calls the public `remove_ruling_lines(&mut image, 300)` entry point. It has no platform-specific dilation constants and no Water-specific tuning. It reports every crop's raw text, D25-normalized text, expected text, and confidence before asserting that all seven non-Water cells match. The four Water cells remain report-only.
 
-The comparison could not be completed locally because this sandbox is `aarch64` while the repository vendors only the Linux x64 PDFium binary. The local attempt failed while loading `vendor/pdfium/linux-x64/libpdfium.so` on the ARM64 host. Therefore no PSM 6/11 word boxes or text are claimed here; the supported CI run remains required.
+A local ARM64 run with system Tesseract 5.3.4 and the default options produced:
 
-## CI
+| Crop | Default result | Output / note |
+|---|---|---|
+| Customer name | fail | `۱ صنعتی معدنی شهداب یزد-چغارت` vs `صنعتی معدنی شهداب یزد-چغارت` |
+| Device name | pass | `دامپتراک` |
+| Device producer | pass | `کوماتسو` |
+| Sample port | pass | `موتور` |
+| Job/project | pass | `چغارت` |
+| Oil name | pass | `پارس سوپر پایدار` |
+| Oil producer | pass | `نفت پارس` |
+| Water 1 | report-only | `. ۹ OO`, confidence 52 |
+| Water 2 | report-only | `+ ae`, confidence 54 |
+| Water 3 | report-only | `2.`, confidence 70 |
+| Water 4 | report-only | `ae`, confidence 35 |
+| **Count** | **6/7 non-Water** | **Customer remains a measured default-option failure** |
 
-`.github/workflows/ocr-spike.yml` now includes an `O2 preprocessing / <platform>` matrix for `ubuntu-22.04` and `windows-latest`. Linux installs the D27 apt packages; Windows uses the D27 vcpkg baseline `f116e96adc14724101579838bd227b6ebb766d4a` and `x64-windows-static-md`. Both fetch the pinned `tessdata_fast` models and run the ignored fixture test with an explicit tessdata directory. Linux ARM64 is not included because PDFium is informational/unsupported there.
+This is not a basis for changing the production default. Any proposed default change requires an owner-approved separate decision and measurements across all 11 crops on both supported platforms; this branch does not tune the test to the fixture.
 
-The first O2b run was [run 46718790204](https://github.com/SMozaff/Document-Harvester/actions/runs/46718790204). Linux x64 passed both the preprocessing fixture and whole-table harness. Windows x64 passed dependency installation and the whole-table harness but first failed because three-pixel dilation over-erased `oil_producer.png`; the first replacement then showed that Windows needs three pixels for `customer_name.png`. The final per-crop override above addresses both observations. A replacement run for commit `ab63400` is [run 46723213800](https://github.com/SMozaff/Document-Harvester/actions/runs/46723213800); its Windows fixture still failed before this final correction, so another run is required before acceptance.
+## Tesseract versions
 
-## Limitations and owner questions
+The finished O2b workflow logs provide the native versions used by the previous non-default fixture runs:
 
-The fixture-specific three-pixel override is disclosed and should be confirmed against the owner's preferred interpretation of the two-pixel dilation requirement. The current rule detector has no independent fixture-level precision/recall measurement. The covariance deskew is intended for small skew angles and returns the source unchanged for near-horizontal or extreme orientations. Memory reduction is based on the rendered grayscale pixel budget and the final OCR-engine memory footprint is not measured. The remaining questions are whether the owner accepts the explicit fixture override and which whole-table PSM mode, if either, should be selected; this stage does not choose a region mode.
+- Linux x64 `ubuntu-22.04`: apt Jammy `libtesseract4`/`libtesseract-dev` `4.1.1-2.1build1`.
+- Windows x64 `windows-latest`: vcpkg `tesseract:x64-windows-static-md@5.5.4`.
+- Local sandbox measurement: Tesseract 5.3.4; this is ARM64 and is not a supported CI result.
+
+The native-engine version difference is a plausible explanation for OCR divergence, but it is not sufficient to justify changing the production default. The O2c default-option CI run is the required supported-platform measurement.
+
+## O2b run history after PR #78
+
+All public runs found on `fix/o2b-line-removal` and `main` after PR #78 were inspected. No authentication limitation prevented reading the jobs or logs.
+
+| Run | Branch/commit | Conclusion | Failed job and step |
+|---|---|---|---|
+| [46718790204](https://github.com/SMozaff/Document-Harvester/actions/runs/46718790204) | fix/o2b, `aab0e6b` | failure | `O2 preprocessing / windows-latest` → `Run ignored O2 fixture test (Windows)`; `oil_producer.png` was empty with 3-pixel fixture dilation |
+| [46723213800](https://github.com/SMozaff/Document-Harvester/actions/runs/46723213800) | fix/o2b, `ab63400` | failure | Same job/step; with 2-pixel Windows fixture dilation, `customer_name.png` returned `۱ صنعتی معدنی شهداب یزد-چغارت` |
+| [46725032025](https://github.com/SMozaff/Document-Harvester/actions/runs/46725032025) | fix/o2b, `6210bcf` | failure | Same job/step; `oil_producer.png` was empty because the per-crop exception had not yet reached this run |
+| [46726785386](https://github.com/SMozaff/Document-Harvester/actions/runs/46726785386) | fix/o2b, `6210bcf` | failure | Same Windows fixture failure; the Linux O2 job passed |
+| [46726785392](https://github.com/SMozaff/Document-Harvester/actions/runs/46726785392) | fix/o2b, `6210bcf` | failure | `Check` on Ubuntu x64, Ubuntu ARM64, and Windows → `Run Clippy`; unconditional Tesseract native build |
+| [46726826230](https://github.com/SMozaff/Document-Harvester/actions/runs/46726826230) | main, `0c50466` | failure | `Check` on Ubuntu x64, Ubuntu ARM64, and Windows → `Run Clippy`; same `leptonica-sys` missing `lept.pc` error |
+
+The previous O2b whole-table PSM 6/11 harness passed on both supported platforms in the failed fixture runs. Its artifacts were uploaded, but the O2c default-option fixture evidence is a separate gate.
+
+## O2c supported-platform evidence
+
+The O2c workflow continues to install native OCR dependencies only in the OCR-specific workflow and runs the fixture with `--features real-ocr-tests`. The replacement run for this branch is not yet available at the time of this commit, so the following tables deliberately distinguish measured results from unverified cells:
+
+| Crop | Linux x64, apt Tesseract 4.1.1, defaults | Windows x64, vcpkg Tesseract 5.5.4, defaults |
+|---|---|---|
+| Customer name | pending O2c run | expected to require measurement; prior 2-pixel run had leading `۱` |
+| Device name | pending O2c run | pending O2c run |
+| Device producer | pending O2c run | pending O2c run |
+| Sample port | pending O2c run | pending O2c run |
+| Job/project | pending O2c run | pending O2c run |
+| Oil name | pending O2c run | pending O2c run |
+| Oil producer | pending O2c run | prior 2-pixel run reached empty only when using the earlier 3-pixel override; default result pending |
+| Water 1–4 | report-only; pending O2c outputs | report-only; pending O2c outputs |
+
+No default-option supported-platform accuracy claim is made until the O2c workflow finishes. The whole-table harness remains PSM 6 versus PSM 11 with TSV word boxes and text; no region PSM is selected.
+
+## Local checks and remaining gates
+
+Passed locally without the real-ocr-tests feature:
+
+```text
+cargo fmt --all -- --check
+cargo clippy -p dh-part2 --all-targets --locked -- -D warnings
+cargo test -p dh-part2 --all-targets --locked
+```
+
+The full workspace Clippy/test commands are blocked locally only by the missing vendored ARM64 PDFium library; the feature-gated OCR dependency no longer causes the failure. The exact x64 standard CI commands must pass in the finished O2c run:
+
+```text
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+```
+
+Unverified until CI completes: standard workspace Clippy/tests on Linux x64, Windows x64, and Linux ARM64 with the optional OCR dependency excluded; default-option fixture outputs on both supported OCR platforms; and the final CI artifact links for all 11 crop reports. No owner question is closed by this branch: the measured customer-name default failure requires a separate decision if a production default change is desired.

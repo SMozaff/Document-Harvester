@@ -11,8 +11,16 @@ dh-core = { path = "../dh-core" }
 dh-writer = { path = "../dh-writer" }
 dh-part1 = { path = "../dh-part1" }
 image = { version = "0.25", default-features = false, features = ["png"] }
+tesseract = { version = "=0.15.2", default-features = false, optional = true }
+
+[features]
+real-ocr-tests = ["dep:tesseract"]
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tesseract = { version = "=0.15.2", default-features = false }
+
+[[test]]
+name = "fixture_ocr"
+path = "tests/fixture_ocr.rs"
+required-features = ["real-ocr-tests"]
