@@ -6,6 +6,7 @@ on:
     branches:
       - 'stage/o1b-**'
       - 'fix/o2b-**'
+      - 'fix/o2c-**'
   pull_request:
     paths:
       - 'crates/dh-ocr-spike/**'
