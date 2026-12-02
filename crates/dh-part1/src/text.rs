@@ -5,7 +5,10 @@
 //! expose are listed in `missing_font_metadata` / `unavailable_fields` rather
 //! than invented. Rendered pixels are never used for extraction.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use dh_ir::{
     BBox, DhError, FontIdentity, OrderEvidenceSource, PageTextExtraction, PositionedTextRun,
@@ -13,22 +16,27 @@ use dh_ir::{
 };
 use pdfium_render::prelude::*;
 
-use crate::renderer::{bind_pdfium, bundled_library_path, effective_page_box, pdf_error};
+use crate::renderer::{
+    bind_pdfium, bundled_library_path, effective_page_box, pdf_error, PageRenderer, PdfiumRenderer,
+};
 
 /// PDFium adapter for positioned digital text.
 #[derive(Clone)]
 pub struct PdfiumTextExtractor {
     pdfium: Arc<Pdfium>,
+    library_path: PathBuf,
 }
 
 impl PdfiumTextExtractor {
     pub fn load_bundled() -> Result<Self> {
-        Self::with_library(&bundled_library_path()?)
+        let path = bundled_library_path()?;
+        Self::with_library(&path)
     }
 
     pub fn with_library(library_path: &Path) -> Result<Self> {
         Ok(Self {
             pdfium: bind_pdfium(library_path)?,
+            library_path: library_path.to_owned(),
         })
     }
 }
@@ -167,16 +175,9 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 "{generated_character_count} generated line-break/space characters ignored"
             )]
         };
-        for first in 0..runs.len() {
-            for second in (first + 1)..runs.len() {
-                if same_baseline_overlap(&runs[first], &runs[second]) {
-                    diagnostics.push(format!(
-                        "hidden_text_unverified: overlapping runs '{}' and '{}'",
-                        runs[first].text, runs[second].text
-                    ));
-                }
-            }
-        }
+        let (runs, hidden_diagnostics) =
+            verify_hidden_runs(pdf_path, page_number, page_box, runs, &self.library_path);
+        diagnostics.extend(hidden_diagnostics);
         Ok(PageTextExtraction {
             page: page_number,
             page_box,
@@ -247,15 +248,91 @@ struct ObservedChar {
     has_unicode_error: bool,
 }
 
-fn same_baseline_overlap(left: &PositionedTextRun, right: &PositionedTextRun) -> bool {
-    if (left.bbox.y0 - right.bbox.y0).abs() >= 1.0 {
-        return false;
+fn verify_hidden_runs(
+    pdf_path: &Path,
+    page_number: u32,
+    page_box: BBox,
+    runs: Vec<PositionedTextRun>,
+    library_path: &Path,
+) -> (Vec<PositionedTextRun>, Vec<String>) {
+    let candidates: Vec<usize> = (0..runs.len())
+        .filter(|&index| {
+            runs.iter().enumerate().any(|(other, run)| {
+                index != other && crate::hidden::candidate_overlap(&runs[index], run)
+            })
+        })
+        .collect();
+    if candidates.is_empty() {
+        return (runs, Vec::new());
     }
-    let overlap = (left.bbox.x1.min(right.bbox.x1) - left.bbox.x0.max(right.bbox.x0)).max(0.0);
-    let smaller_width = (left.bbox.x1 - left.bbox.x0)
-        .min(right.bbox.x1 - right.bbox.x0)
-        .max(f64::MIN_POSITIVE);
-    overlap / smaller_width >= 0.5
+
+    let renderer = match PdfiumRenderer::with_library(library_path) {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            let diagnostics = candidates
+                .iter()
+                .map(|&index| {
+                    format!(
+                        "hidden_text_unverified: {} (page {page_number}, box {:?}; render failed: {error})",
+                        runs[index].text, runs[index].bbox
+                    )
+                })
+                .collect();
+            return (runs, diagnostics);
+        }
+    };
+    let width = ((page_box.x1 - page_box.x0) * 300.0 / 72.0).ceil() as u32;
+    let height = ((page_box.y1 - page_box.y0) * 300.0 / 72.0).ceil() as u32;
+    let rendered = match renderer.render_page(pdf_path, page_number, width, height) {
+        Ok(rendered) => rendered,
+        Err(error) => {
+            let diagnostics = candidates
+                .iter()
+                .map(|&index| {
+                    format!(
+                        "hidden_text_unverified: {} (page {page_number}, box {:?}; render failed: {error})",
+                        runs[index].text, runs[index].bbox
+                    )
+                })
+                .collect();
+            return (runs, diagnostics);
+        }
+    };
+
+    let mut hidden = std::collections::HashSet::new();
+    let mut diagnostics = Vec::new();
+    for index in candidates {
+        let result = crate::hidden::probe_candidate(&runs[index], &runs, &rendered, page_box);
+        for ratio in &result.ratios {
+            diagnostics.push(format!(
+                "ink_ratio: text={} char={} ratio={}",
+                runs[index].text,
+                ratio.character_index,
+                ratio
+                    .ratio
+                    .map_or_else(|| "unmeasured".to_owned(), |value| format!("{value:.6}"))
+            ));
+        }
+        if result.hidden {
+            hidden.insert(index);
+            diagnostics.push(format!(
+                "hidden text ignored: {} (page {page_number}, box {:?})",
+                runs[index].text, runs[index].bbox
+            ));
+        } else if result.ratios.iter().all(|ratio| ratio.ratio.is_none()) {
+            diagnostics.push(format!(
+                "hidden_text_unverified: {} (page {page_number}, box {:?}; no exclusive pixels)",
+                runs[index].text, runs[index].bbox
+            ));
+        }
+    }
+    (
+        runs.into_iter()
+            .enumerate()
+            .filter_map(|(index, run)| (!hidden.contains(&index)).then_some(run))
+            .collect(),
+        diagnostics,
+    )
 }
 
 fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {

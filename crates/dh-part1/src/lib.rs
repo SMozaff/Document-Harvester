@@ -4,6 +4,7 @@ pub mod batch;
 pub mod diagnostics;
 pub mod extractor;
 pub mod fonts;
+pub mod hidden;
 pub mod renderer;
 pub mod text;
 
