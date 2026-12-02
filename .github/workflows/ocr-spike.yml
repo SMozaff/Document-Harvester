@@ -6,6 +6,7 @@ on:
     branches:
       - 'stage/o1b-**'
       - 'fix/o2b-**'
+      - 'fix/o2c-**'
   pull_request:
     paths:
       - 'crates/dh-ocr-spike/**'
@@ -295,14 +296,14 @@ jobs:
         env:
           TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
           TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
-        run: cargo test --locked -p dh-part2 --test fixture_ocr -- --ignored --nocapture
+        run: cargo test --locked -p dh-part2 --features real-ocr-tests --test fixture_ocr -- --ignored --nocapture
       - name: Run ignored O2 fixture test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           TESSDATA_DIR: ${{ runner.temp }}/ocr-tessdata
           TESSDATA_PREFIX: ${{ runner.temp }}/ocr-tessdata
-        run: cargo test --locked -p dh-part2 --test fixture_ocr -- --ignored --nocapture
+        run: cargo test --locked -p dh-part2 --features real-ocr-tests --test fixture_ocr -- --ignored --nocapture
 
   aggregate:
     name: Aggregate OCR spike results

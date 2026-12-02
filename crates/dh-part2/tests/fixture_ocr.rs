@@ -46,22 +46,11 @@ fn ocr(
 fn preprocess(
     path: &std::path::Path,
     output: &std::path::Path,
-    dilation_px: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut image: GrayImage = image::open(path)?.to_luma8();
-    // Local Linux Tesseract 5.3.4 and the Windows customer crop require one
-    // additional raster row around the anti-aliased border. Windows
-    // Tesseract 5.5.4 over-erases oil_producer at three pixels, so that one
-    // non-Water crop uses the public two-pixel default. Neither setting is
-    // Water-specific.
-    dh_part2::image::remove_ruling_lines_with_options(
-        &mut image,
-        dh_part2::image::RulingLineOptions {
-            span_ratio: 0.85,
-            threshold: 220,
-            dilation_px,
-        },
-    );
+    // Exercise the public production default: span_ratio 0.85,
+    // threshold 220, and dilation_px 2.
+    dh_part2::image::remove_ruling_lines(&mut image, 300);
     image.save(output)?;
     Ok(())
 }
@@ -93,38 +82,42 @@ fn selected_tesseract_preprocessing_matches_non_water_cells(
     let temp_dir = std::env::temp_dir().join(format!("dh-o2b-{}", std::process::id()));
     fs::create_dir_all(&temp_dir)?;
     let mut processed_count = 0;
+    let mut failures = Vec::new();
     for crop in &manifest.crops {
         let source = fixtures.join(&crop.image);
         let processed = temp_dir.join(&crop.image);
-        let dilation_px = if cfg!(windows) && crop.image == "oil_producer.png" {
-            2
-        } else {
-            3
-        };
-        preprocess(&source, &processed, dilation_px)?;
+        preprocess(&source, &processed)?;
         let (raw, confidence) = ocr(&processed, &tessdata)?;
         let actual = normalize(&raw);
         let expected = normalize(&crop.expected_text);
         let is_water = crop.image.starts_with("water_");
         if is_water {
             println!(
-                "water crop={} raw={raw:?} normalized={actual:?} confidence={confidence}",
+                "water crop={} raw={raw:?} normalized={actual:?} expected={expected:?} confidence={confidence}",
                 crop.image
             );
         } else {
             let exact = actual == expected;
             if exact {
                 processed_count += 1;
+            } else {
+                failures.push(format!(
+                    "{}: raw={raw:?} normalized={actual:?} expected={expected:?} confidence={confidence}",
+                    crop.image
+                ));
             }
-            assert!(
-                exact,
-                "{}: normalized OCR {actual:?} did not match expected {expected:?}",
+            println!(
+                "crop={} exact={exact} raw={raw:?} normalized={actual:?} expected={expected:?} confidence={confidence}",
                 crop.image
             );
-            println!("crop={} exact=true confidence={confidence}", crop.image);
         }
     }
     println!("processed_non_water_exact_count={processed_count}/7");
     fs::remove_dir_all(temp_dir)?;
+    assert!(
+        failures.is_empty(),
+        "non-Water OCR mismatches:\n{}",
+        failures.join("\n")
+    );
     Ok(())
 }
