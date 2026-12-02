@@ -109,6 +109,21 @@ pub fn filter_reconstructed_region(
             message: format!("page reported unsupported: {reason}"),
         });
     }
+    for diagnostic in &page.diagnostics {
+        let reason = if diagnostic.starts_with("hidden_text_unverified") {
+            "hidden-text-unverified"
+        } else if diagnostic.contains("generated line-break/space") {
+            ReasonCode::GeneratedCharactersIgnored.as_str()
+        } else {
+            ReasonCode::Unclassified.as_str()
+        };
+        warnings.push(RegionWarning {
+            page: page.page,
+            bbox: page.page_box,
+            reason: reason.to_owned(),
+            message: diagnostic.clone(),
+        });
+    }
 
     for run in &page.runs {
         if !intersects(run.bbox, region) {
@@ -245,6 +260,8 @@ mod tests {
             page_box: transform(0, 1.0).page_box,
             rotation_degrees: 0,
             runs: runs.clone(),
+            rulings: Default::default(),
+            diagnostics: Vec::new(),
             unsupported_reason: None,
         };
         let reconstructed =
@@ -299,6 +316,8 @@ mod tests {
             page_box: transform(0, 1.0).page_box,
             rotation_degrees: 0,
             runs: runs.clone(),
+            rulings: Default::default(),
+            diagnostics: Vec::new(),
             unsupported_reason: None,
         };
         let reconstructed =

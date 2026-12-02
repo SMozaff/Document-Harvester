@@ -19,6 +19,9 @@ pub enum ReasonCode {
     MultipleTables,
     RulelessRegion,
     PartialCell,
+    GeneratedCharactersIgnored,
+    HiddenTextIgnored,
+    TextLayerSuspect,
 }
 
 impl ReasonCode {
@@ -43,6 +46,9 @@ impl ReasonCode {
             Self::MultipleTables => "multiple-tables",
             Self::RulelessRegion => "ruleless-region",
             Self::PartialCell => "partial-cell",
+            Self::GeneratedCharactersIgnored => "generated-characters-ignored",
+            Self::HiddenTextIgnored => "hidden-text-ignored",
+            Self::TextLayerSuspect => "text-layer-suspect",
         }
     }
 }

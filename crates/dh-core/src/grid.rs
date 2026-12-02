@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use dh_ir::{
-    BBox, Cell, CellState, PositionedTextRun, ReconstructedPage, RegionWarning, TableBlock,
-    TextDirection, UnassignedText,
+    BBox, Cell, CellState, PositionedTextRun, ReconstructedPage, RegionWarning, RulingSet,
+    TableBlock, TextDirection, UnassignedText,
 };
 
 use crate::{
@@ -66,13 +66,22 @@ pub fn reconstruct_page(
     runs: &[PositionedTextRun],
     options: &ReconstructionOptions,
 ) -> Result<ReconstructedPage> {
+    reconstruct_page_with_rulings(page, runs, &RulingSet::default(), options)
+}
+
+pub fn reconstruct_page_with_rulings(
+    page: u32,
+    runs: &[PositionedTextRun],
+    rulings: &RulingSet,
+    options: &ReconstructionOptions,
+) -> Result<ReconstructedPage> {
     let mut warnings = Vec::new();
     let mut unassigned = Vec::new();
     let lines = group_visual_lines_with_ratio(runs, options.line_overlap_ratio);
     let mut candidates = Vec::new();
 
     for (row_index, line) in lines.iter().enumerate() {
-        let line_candidates = split_line_into_cells(line, options.column_gap_points);
+        let line_candidates = split_line_into_cells(line, options.column_gap_points, rulings);
         for candidate in line_candidates {
             candidates.push(Candidate {
                 bbox: candidate.bbox,
@@ -160,7 +169,11 @@ fn group_visual_lines_with_ratio(runs: &[PositionedTextRun], overlap_ratio: f64)
     lines
 }
 
-fn split_line_into_cells(line: &LineGroup, minimum_gap: f64) -> Vec<LineGroup> {
+fn split_line_into_cells(
+    line: &LineGroup,
+    minimum_gap: f64,
+    rulings: &RulingSet,
+) -> Vec<LineGroup> {
     let font_size = line
         .runs
         .iter()
@@ -171,7 +184,16 @@ fn split_line_into_cells(line: &LineGroup, minimum_gap: f64) -> Vec<LineGroup> {
     for run in &line.runs {
         if let Some(cell) = cells.last_mut() {
             let gap = run.bbox.x0 - cell.bbox.x1;
-            if gap <= gap_threshold {
+            let separated_by_ruling = rulings.vertical.iter().any(|ruling| {
+                let x = ruling.start.0;
+                let ruling_y0 = ruling.start.1.min(ruling.end.1);
+                let ruling_y1 = ruling.start.1.max(ruling.end.1);
+                x >= cell.bbox.x1 - 0.25
+                    && x <= run.bbox.x0 + 0.25
+                    && ruling_y0 <= line.bbox.y1 + 0.25
+                    && ruling_y1 >= line.bbox.y0 - 0.25
+            });
+            if gap <= gap_threshold && !separated_by_ruling {
                 cell.bbox = union(cell.bbox, run.bbox);
                 cell.runs.push(run.clone());
                 continue;
@@ -360,6 +382,14 @@ fn build_blocks(
                             None => text_direction(&run.text),
                             Some(current) => combine_directions(current, text_direction(&run.text)),
                         });
+                        if is_suspect_text_run(run) {
+                            warnings.push(RegionWarning {
+                                page,
+                                bbox: candidate.bbox,
+                                reason: ReasonCode::TextLayerSuspect.as_str().to_owned(),
+                                message: "possible misread: suspect PDF text layer".to_owned(),
+                            });
+                        }
                         if contains_rtl(&run.text) {
                             warnings.push(RegionWarning {
                                 page,
@@ -512,6 +542,19 @@ fn contains_rtl(text: &str) -> bool {
     })
 }
 
+fn is_suspect_text_run(run: &PositionedTextRun) -> bool {
+    run.text.chars().any(|character| {
+        matches!(character,
+            '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' |
+            '\u{08A0}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' |
+            '\u{FE70}'..='\u{FEFF}' | '\u{0370}'..='\u{03FF}' |
+            '\u{1F00}'..='\u{1FFF}' | '\u{FFFD}' |
+            '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' |
+            '\u{100000}'..='\u{10FFFD}')
+            || (character.is_control() && !matches!(character, '\t' | '\n' | '\r'))
+    }) || (!run.font.has_tounicode && !run.text.is_ascii())
+}
+
 fn text_direction(text: &str) -> TextDirection {
     let rtl = contains_rtl(text);
     let ltr = text
@@ -616,6 +659,35 @@ mod tests {
         assert_eq!(page.blocks[0].rows[0][0].text.as_deref(), Some("Name"));
         assert_eq!(page.blocks[0].rows[1][1].text.as_deref(), Some("7"));
         assert!(page.unassigned_text.is_empty(), "no run may be dropped");
+    }
+
+    #[test]
+    fn vertical_ruling_splits_runs_that_gap_rule_would_join() {
+        let runs = vec![run("0", "A", 10.0, 80.0), run("1", "B", 21.0, 80.0)];
+        let rulings = RulingSet {
+            vertical: vec![dh_ir::RulingLine {
+                start: (18.0, 78.0),
+                end: (18.0, 92.0),
+                stroke_width: 0.5,
+            }],
+            horizontal: Vec::new(),
+        };
+        let page =
+            reconstruct_page_with_rulings(1, &runs, &rulings, &ReconstructionOptions::default())
+                .expect("reconstruct");
+        assert_eq!(page.blocks[0].rows[0].len(), 2);
+    }
+
+    #[test]
+    fn suspect_codepoints_are_warned_without_changing_text() {
+        let runs = vec![run("0", "\u{FFFD}", 10.0, 80.0)];
+        let page =
+            reconstruct_page(1, &runs, &ReconstructionOptions::default()).expect("reconstruct");
+        assert_eq!(page.blocks[0].rows[0][0].text.as_deref(), Some("\u{FFFD}"));
+        assert!(page
+            .warnings
+            .iter()
+            .any(|warning| { warning.reason == ReasonCode::TextLayerSuspect.as_str() }));
     }
 
     #[test]

@@ -566,7 +566,12 @@ fn generate_capture_preview(
         numeric_policy_version: dh_core::grid::NUMERIC_POLICY_VERSION.to_owned(),
         ..dh_core::grid::ReconstructionOptions::default()
     };
-    let reconstructed = dh_core::grid::reconstruct_page(state.page_number, &page.runs, &options)?;
+    let reconstructed = dh_core::grid::reconstruct_page_with_rulings(
+        state.page_number,
+        &page.runs,
+        &page.rulings,
+        &options,
+    )?;
     let filtered = dh_part3::extraction::filter_reconstructed_region(
         &page,
         &reconstructed,

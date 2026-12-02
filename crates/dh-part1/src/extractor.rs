@@ -47,7 +47,12 @@ impl TableExtractor for DigitalExtractor {
                     "page {page_number} has no usable digital text layer: {reason}"
                 )));
             }
-            let reconstructed = grid::reconstruct_page(page_number, &extraction.runs, &options)?;
+            let reconstructed = grid::reconstruct_page_with_rulings(
+                page_number,
+                &extraction.runs,
+                &extraction.rulings,
+                &options,
+            )?;
             if reconstructed.blocks.is_empty() {
                 return Err(DhError::Parse(format!(
                     "page {page_number} produced no reconstructable table; {} run(s) were surfaced as unassigned",

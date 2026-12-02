@@ -127,6 +127,21 @@ pub struct RegionWarning {
     pub message: String,
 }
 
+/// One horizontal or vertical ruling recovered from a PDF path object.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RulingLine {
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    pub stroke_width: f64,
+}
+
+/// Page-level ruling evidence used to split text runs into cells.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RulingSet {
+    pub horizontal: Vec<RulingLine>,
+    pub vertical: Vec<RulingLine>,
+}
+
 /// The backend's page-level text result before any region filter is applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PageTextExtraction {
@@ -134,6 +149,9 @@ pub struct PageTextExtraction {
     pub page_box: BBox,
     pub rotation_degrees: u16,
     pub runs: Vec<PositionedTextRun>,
+    pub rulings: RulingSet,
+    /// Non-fatal parser findings retained for review and diagnostics.
+    pub diagnostics: Vec<String>,
     /// Set when PDFium exposes no digital text. The page is reported as
     /// unsupported (for example an image-only or blank page), not as an error.
     pub unsupported_reason: Option<String>,
