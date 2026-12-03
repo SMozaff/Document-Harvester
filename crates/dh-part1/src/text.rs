@@ -300,6 +300,8 @@ fn verify_hidden_runs(
     };
 
     let mut hidden = std::collections::HashSet::new();
+    let mut split_replacements: std::collections::HashMap<usize, Vec<PositionedTextRun>> =
+        std::collections::HashMap::new();
     let mut diagnostics = Vec::new();
     for index in candidates {
         let result = crate::hidden::probe_candidate(&runs[index], &runs, &rendered, page_box);
@@ -319,20 +321,123 @@ fn verify_hidden_runs(
                 "hidden text ignored: {} (page {page_number}, box {:?})",
                 runs[index].text, runs[index].bbox
             ));
-        } else if result.ratios.iter().all(|ratio| ratio.ratio.is_none()) {
+            continue;
+        }
+        if result.ratios.iter().all(|ratio| ratio.ratio.is_none()) {
             diagnostics.push(format!(
                 "hidden_text_unverified: {} (page {page_number}, box {:?}; no exclusive pixels)",
                 runs[index].text, runs[index].bbox
             ));
+            continue;
+        }
+
+        let chars: Vec<char> = runs[index].text.chars().collect();
+        if chars.is_empty() || result.ratios.len() != chars.len() {
+            continue;
+        }
+        let hidden_char: Vec<bool> = result
+            .ratios
+            .iter()
+            .map(|ratio| {
+                ratio
+                    .ratio
+                    .is_none_or(|value| value < crate::hidden::INK_FRACTION)
+            })
+            .collect();
+        if !hidden_char.iter().any(|hidden| *hidden) || hidden_char.iter().all(|hidden| *hidden) {
+            continue;
+        }
+
+        let char_width = (runs[index].bbox.x1 - runs[index].bbox.x0) / chars.len() as f64;
+        let mut kept_segments: Vec<(usize, usize)> = Vec::new();
+        let mut removed_segments: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0usize;
+        while start < chars.len() {
+            let is_hidden = hidden_char[start];
+            let mut end = start + 1;
+            while end < chars.len() && hidden_char[end] == is_hidden {
+                end += 1;
+            }
+            if is_hidden {
+                removed_segments.push((start, end));
+            } else {
+                kept_segments.push((start, end));
+            }
+            start = end;
+        }
+
+        for (start, end) in removed_segments {
+            let text: String = chars[start..end].iter().collect();
+            let bbox = BBox {
+                x0: runs[index].bbox.x0 + char_width * start as f64,
+                x1: if end == chars.len() {
+                    runs[index].bbox.x1
+                } else {
+                    runs[index].bbox.x0 + char_width * end as f64
+                },
+                y0: runs[index].bbox.y0,
+                y1: runs[index].bbox.y1,
+            };
+            let report_text = {
+                let trimmed = text
+                    .trim_start_matches(|c: char| c.is_control() || c.is_whitespace())
+                    .trim_end_matches(|c: char| c.is_control() || c.is_whitespace());
+                if trimmed.is_empty() {
+                    text.clone()
+                } else {
+                    trimmed.to_owned()
+                }
+            };
+            diagnostics.push(format!(
+                "hidden text ignored: {} (page {page_number}, box {:?})",
+                report_text, bbox
+            ));
+        }
+
+        let replacement: Vec<PositionedTextRun> = kept_segments
+            .into_iter()
+            .enumerate()
+            .filter_map(|(segment_index, (start, end))| {
+                let text: String = chars[start..end].iter().collect();
+                if text.is_empty() {
+                    return None;
+                }
+                let mut run = runs[index].clone();
+                run.text = text;
+                run.bbox = BBox {
+                    x0: runs[index].bbox.x0 + char_width * start as f64,
+                    x1: if end == chars.len() {
+                        runs[index].bbox.x1
+                    } else {
+                        runs[index].bbox.x0 + char_width * end as f64
+                    },
+                    y0: runs[index].bbox.y0,
+                    y1: runs[index].bbox.y1,
+                };
+                if segment_index > 0 {
+                    run.run_id = format!("{}-s{segment_index}", runs[index].run_id);
+                }
+                Some(run)
+            })
+            .collect();
+        if replacement.is_empty() {
+            hidden.insert(index);
+        } else {
+            split_replacements.insert(index, replacement);
         }
     }
-    (
-        runs.into_iter()
-            .enumerate()
-            .filter_map(|(index, run)| (!hidden.contains(&index)).then_some(run))
-            .collect(),
-        diagnostics,
-    )
+    let mut output = Vec::with_capacity(runs.len());
+    for (index, run) in runs.into_iter().enumerate() {
+        if hidden.contains(&index) {
+            continue;
+        }
+        if let Some(parts) = split_replacements.remove(&index) {
+            output.extend(parts);
+        } else {
+            output.push(run);
+        }
+    }
+    (output, diagnostics)
 }
 
 fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
