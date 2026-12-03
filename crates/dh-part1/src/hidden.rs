@@ -47,61 +47,52 @@ pub fn probe_candidate(
         };
     }
 
-    let character_count = candidate.text.chars().count().max(1);
-    let char_width = width(candidate.bbox) / character_count as f64;
-    let mut ratios = Vec::with_capacity(character_count);
+    // The IR intentionally stores the text-object box, not guessed glyph
+    // boxes. Never divide a run into synthetic equal-width characters: doing
+    // so can delete visible digits that happen to lie under an overlapping
+    // hidden glyph. The run is therefore one voting unit and is dropped only
+    // as a whole.
+    let mut ratios = Vec::with_capacity(1);
     let mut voting = 0usize;
     let mut inked = 0usize;
-    for index in 0..character_count {
-        let character_box = BBox {
-            x0: candidate.bbox.x0 + char_width * index as f64,
-            x1: if index + 1 == character_count {
-                candidate.bbox.x1
-            } else {
-                candidate.bbox.x0 + char_width * (index + 1) as f64
-            },
-            y0: candidate.bbox.y0,
-            y1: candidate.bbox.y1,
-        };
-        let mut total = 0usize;
-        let mut dark = 0usize;
-        for py in 0..rendered.height_px {
-            for px in 0..rendered.width_px {
-                if !pixel_in_box(px, py, rendered, page_box, character_box) {
-                    continue;
-                }
-                if covers
-                    .iter()
-                    .any(|cover| pixel_in_box(px, py, rendered, page_box, cover.bbox))
-                {
-                    continue;
-                }
-                total += 1;
-                let offset = ((py * rendered.width_px + px) * 4) as usize;
-                let rgba = &rendered.pixels_rgba[offset..offset + 4];
-                let gray =
-                    ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
-                        / 100) as u8;
-                if gray < DARK_GRAY_LEVEL {
-                    dark += 1;
-                }
+    let mut total = 0usize;
+    let mut dark = 0usize;
+    for py in 0..rendered.height_px {
+        for px in 0..rendered.width_px {
+            if !pixel_in_box(px, py, rendered, page_box, candidate.bbox) {
+                continue;
+            }
+            if covers
+                .iter()
+                .any(|cover| pixel_in_box(px, py, rendered, page_box, cover.bbox))
+            {
+                continue;
+            }
+            total += 1;
+            let offset = ((py * rendered.width_px + px) * 4) as usize;
+            let rgba = &rendered.pixels_rgba[offset..offset + 4];
+            let gray =
+                ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
+                    / 100) as u8;
+            if gray < DARK_GRAY_LEVEL {
+                dark += 1;
             }
         }
-        let ratio = if total == 0 {
-            None
-        } else {
-            voting += 1;
-            let ratio = dark as f64 / total as f64;
-            if ratio >= INK_FRACTION {
-                inked += 1;
-            }
-            Some(ratio)
-        };
-        ratios.push(CharacterInkRatio {
-            character_index: index,
-            ratio,
-        });
     }
+    let ratio = if total == 0 {
+        None
+    } else {
+        voting += 1;
+        let ratio = dark as f64 / total as f64;
+        if ratio >= INK_FRACTION {
+            inked += 1;
+        }
+        Some(ratio)
+    };
+    ratios.push(CharacterInkRatio {
+        character_index: 0,
+        ratio,
+    });
     HiddenProbeResult {
         candidate: true,
         hidden: voting > 0 && inked * 2 < voting,

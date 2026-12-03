@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'stage/p1b-**'
+      - 'fix/p1c-**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,3 +41,12 @@ jobs:
           name: parser-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/parser-evidence
           if-no-files-found: error
+      - name: Add parser evidence summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "${RUNNER_TEMP}/parser-evidence/summary.md" ]; then
+            cat "${RUNNER_TEMP}/parser-evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Parser evidence summary was not produced.' >> "$GITHUB_STEP_SUMMARY"
+          fi

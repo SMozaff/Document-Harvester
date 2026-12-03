@@ -83,6 +83,8 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
 
         let mut observed = Vec::new();
         let mut generated_character_count = 0usize;
+        let mut control_character_count = 0usize;
+        let mut empty_control_run_count = 0usize;
         for character in text_page.chars().iter() {
             let bounds = character.tight_bounds().map_err(pdf_error)?;
             let bbox = BBox {
@@ -115,9 +117,14 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
             // pdfium-render's helper returns true when there is NO mapping
             // error (its implementation inverts the raw FPDF flag).
             let has_unicode_error = !character.has_unicode_map_error().unwrap_or(false);
-            let text = character
+            let raw_text = character
                 .unicode_string()
                 .unwrap_or_else(|| "\u{FFFD}".to_owned());
+            let text = filter_control_text(&raw_text, &mut control_character_count);
+            if text.is_empty() {
+                empty_control_run_count += 1;
+                continue;
+            }
             observed.push(ObservedChar {
                 index: u32::try_from(character.index()).unwrap_or(u32::MAX),
                 text,
@@ -175,6 +182,16 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 "{generated_character_count} generated line-break/space characters ignored"
             )]
         };
+        if control_character_count > 0 {
+            diagnostics.push(format!(
+                "{control_character_count} control characters ignored"
+            ));
+        }
+        if empty_control_run_count > 0 {
+            diagnostics.push(format!(
+                "{empty_control_run_count} empty runs dropped after control filtering"
+            ));
+        }
         let (runs, hidden_diagnostics) =
             verify_hidden_runs(pdf_path, page_number, page_box, runs, &self.library_path);
         diagnostics.extend(hidden_diagnostics);
@@ -300,8 +317,6 @@ fn verify_hidden_runs(
     };
 
     let mut hidden = std::collections::HashSet::new();
-    let mut split_replacements: std::collections::HashMap<usize, Vec<PositionedTextRun>> =
-        std::collections::HashMap::new();
     let mut diagnostics = Vec::new();
     for index in candidates {
         let result = crate::hidden::probe_candidate(&runs[index], &runs, &rendered, page_box);
@@ -330,112 +345,13 @@ fn verify_hidden_runs(
             ));
             continue;
         }
-
-        let chars: Vec<char> = runs[index].text.chars().collect();
-        if chars.is_empty() || result.ratios.len() != chars.len() {
-            continue;
-        }
-        let hidden_char: Vec<bool> = result
-            .ratios
-            .iter()
-            .map(|ratio| {
-                ratio
-                    .ratio
-                    .is_none_or(|value| value < crate::hidden::INK_FRACTION)
-            })
-            .collect();
-        if !hidden_char.iter().any(|hidden| *hidden) || hidden_char.iter().all(|hidden| *hidden) {
-            continue;
-        }
-
-        let char_width = (runs[index].bbox.x1 - runs[index].bbox.x0) / chars.len() as f64;
-        let mut kept_segments: Vec<(usize, usize)> = Vec::new();
-        let mut removed_segments: Vec<(usize, usize)> = Vec::new();
-        let mut start = 0usize;
-        while start < chars.len() {
-            let is_hidden = hidden_char[start];
-            let mut end = start + 1;
-            while end < chars.len() && hidden_char[end] == is_hidden {
-                end += 1;
-            }
-            if is_hidden {
-                removed_segments.push((start, end));
-            } else {
-                kept_segments.push((start, end));
-            }
-            start = end;
-        }
-
-        for (start, end) in removed_segments {
-            let text: String = chars[start..end].iter().collect();
-            let bbox = BBox {
-                x0: runs[index].bbox.x0 + char_width * start as f64,
-                x1: if end == chars.len() {
-                    runs[index].bbox.x1
-                } else {
-                    runs[index].bbox.x0 + char_width * end as f64
-                },
-                y0: runs[index].bbox.y0,
-                y1: runs[index].bbox.y1,
-            };
-            let report_text = {
-                let trimmed = text
-                    .trim_start_matches(|c: char| c.is_control() || c.is_whitespace())
-                    .trim_end_matches(|c: char| c.is_control() || c.is_whitespace());
-                if trimmed.is_empty() {
-                    text.clone()
-                } else {
-                    trimmed.to_owned()
-                }
-            };
-            diagnostics.push(format!(
-                "hidden text ignored: {} (page {page_number}, box {:?})",
-                report_text, bbox
-            ));
-        }
-
-        let replacement: Vec<PositionedTextRun> = kept_segments
-            .into_iter()
-            .enumerate()
-            .filter_map(|(segment_index, (start, end))| {
-                let text: String = chars[start..end].iter().collect();
-                if text.is_empty() {
-                    return None;
-                }
-                let mut run = runs[index].clone();
-                run.text = text;
-                run.bbox = BBox {
-                    x0: runs[index].bbox.x0 + char_width * start as f64,
-                    x1: if end == chars.len() {
-                        runs[index].bbox.x1
-                    } else {
-                        runs[index].bbox.x0 + char_width * end as f64
-                    },
-                    y0: runs[index].bbox.y0,
-                    y1: runs[index].bbox.y1,
-                };
-                if segment_index > 0 {
-                    run.run_id = format!("{}-s{segment_index}", runs[index].run_id);
-                }
-                Some(run)
-            })
-            .collect();
-        if replacement.is_empty() {
-            hidden.insert(index);
-        } else {
-            split_replacements.insert(index, replacement);
-        }
     }
     let mut output = Vec::with_capacity(runs.len());
     for (index, run) in runs.into_iter().enumerate() {
         if hidden.contains(&index) {
             continue;
         }
-        if let Some(parts) = split_replacements.remove(&index) {
-            output.extend(parts);
-        } else {
-            output.push(run);
-        }
+        output.push(run);
     }
     (output, diagnostics)
 }
@@ -446,9 +362,7 @@ fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
     let gap = next.bbox.x0 - first.bbox.x1;
     let is_whitespace = first.text.chars().all(char::is_whitespace);
 
-    !first.has_unicode_error
-        && !next.has_unicode_error
-        && first.font_name == next.font_name
+    first.font_name == next.font_name
         && (first.font_size_points - next.font_size_points).abs() <= 0.25
         && first.italic == next.italic
         && first.bold == next.bold
@@ -457,6 +371,18 @@ fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
         && gap <= font_size * 0.5
         && next.index == first.index + 1
         && !is_whitespace
+}
+
+fn filter_control_text(text: &str, removed: &mut usize) -> String {
+    text.chars()
+        .filter(|character| {
+            let remove = character.is_control() && *character != '\t';
+            if remove {
+                *removed += 1;
+            }
+            !remove
+        })
+        .collect()
 }
 
 fn make_run(page: u32, group: &[ObservedChar]) -> PositionedTextRun {
@@ -560,5 +486,18 @@ mod tests {
             path.display()
         );
         let _extractor = PdfiumTextExtractor::with_library(&path).expect("load PDFium");
+    }
+
+    #[test]
+    fn control_filter_removes_c0_except_tab_and_counts_every_character() {
+        let mut removed = 0;
+        assert_eq!(
+            filter_control_text("A\u{1f}\tB\u{1f}", &mut removed),
+            "A\tB"
+        );
+        assert_eq!(removed, 2);
+        let mut empty_removed = 0;
+        assert_eq!(filter_control_text("\u{1f}\u{1e}", &mut empty_removed), "");
+        assert_eq!(empty_removed, 2);
     }
 }
