@@ -209,31 +209,42 @@ fn split_line_into_cells(
 
 fn assign_columns(candidates: &mut [Candidate], tolerance: f64) {
     let tolerance = tolerance.max(6.0);
-    let mut starts: Vec<f64> = candidates
-        .iter()
-        .map(|candidate| candidate.bbox.x0)
-        .collect();
-    starts.sort_by(f64::total_cmp);
+    // Cluster left edges into columns, but never place two cells from the same
+    // visual row in one column. A gap or ruling already separated them, so the
+    // alignment tolerance must not merge distinct cells back together.
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by(|&left, &right| {
+        candidates[left]
+            .bbox
+            .x0
+            .total_cmp(&candidates[right].bbox.x0)
+            .then_with(|| candidates[left].row.cmp(&candidates[right].row))
+    });
     let mut column_starts: Vec<f64> = Vec::new();
-    for start in starts {
-        if column_starts
-            .last()
-            .is_none_or(|previous| (start - previous).abs() > tolerance)
-        {
-            column_starts.push(start);
-        }
-    }
-    for candidate in candidates.iter_mut() {
-        let column = column_starts
+    let mut column_rows: Vec<BTreeSet<usize>> = Vec::new();
+    for index in order {
+        let row = candidates[index].row;
+        let start = candidates[index].bbox.x0;
+        let nearest = column_starts
             .iter()
             .enumerate()
-            .min_by(|(_, left), (_, right)| {
-                let left_distance = (candidate.bbox.x0 - **left).abs();
-                let right_distance = (candidate.bbox.x0 - **right).abs();
-                left_distance.total_cmp(&right_distance)
+            .filter(|(column, column_start)| {
+                (start - **column_start).abs() <= tolerance && !column_rows[*column].contains(&row)
             })
-            .map_or(0, |(index, _)| index);
-        candidate.column = column;
+            .min_by(|(_, left), (_, right)| {
+                (start - **left).abs().total_cmp(&(start - **right).abs())
+            })
+            .map(|(column, _)| column);
+        let column = match nearest {
+            Some(column) => column,
+            None => {
+                column_starts.push(start);
+                column_rows.push(BTreeSet::new());
+                column_starts.len() - 1
+            }
+        };
+        column_rows[column].insert(row);
+        candidates[index].column = column;
     }
 }
 
@@ -676,6 +687,37 @@ mod tests {
             reconstruct_page_with_rulings(1, &runs, &rulings, &ReconstructionOptions::default())
                 .expect("reconstruct");
         assert_eq!(page.blocks[0].rows[0].len(), 2);
+    }
+
+    #[test]
+    fn close_columns_stay_distinct_and_align_across_rows() {
+        let runs = vec![
+            run("0", "A", 10.0, 80.0),
+            run("1", "B", 21.0, 80.0),
+            run("2", "C", 10.0, 50.0),
+            run("3", "D", 28.5, 50.0),
+        ];
+        let rulings = RulingSet {
+            vertical: vec![dh_ir::RulingLine {
+                start: (18.0, 78.0),
+                end: (18.0, 92.0),
+                stroke_width: 0.5,
+            }],
+            horizontal: Vec::new(),
+        };
+        let page =
+            reconstruct_page_with_rulings(1, &runs, &rulings, &ReconstructionOptions::default())
+                .expect("reconstruct");
+        assert_eq!(page.blocks.len(), 1);
+        let rows = &page.blocks[0].rows;
+        assert_eq!(rows.len(), 2);
+        let columns = |row: &[Cell]| {
+            row.iter()
+                .map(|cell| cell.grid_position.expect("grid position").1)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(columns(&rows[0]), vec![0, 1]);
+        assert_eq!(columns(&rows[1]), vec![0, 1]);
     }
 
     #[test]
