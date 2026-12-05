@@ -280,10 +280,10 @@ struct ObservedChar {
 }
 
 fn emit_p1d_diagnostic(page: u32, observed: &[ObservedChar], runs: &[PositionedTextRun]) {
-    if std::env::var_os("DH_P1D_DIAGNOSTIC").is_none() || page != 1 {
+    if std::env::var_os("DH_P1D_DIAGNOSTIC").is_none() || !matches!(page, 1 | 3 | 5) {
         return;
     }
-    eprintln!("P1D page=1 x-range=235..280 observed characters");
+    eprintln!("P1D page={page} x-range=235..280 observed characters");
     for character in observed
         .iter()
         .filter(|character| character.bbox.x1 >= 235.0 && character.bbox.x0 <= 280.0)
@@ -297,7 +297,7 @@ fn emit_p1d_diagnostic(page: u32, observed: &[ObservedChar], runs: &[PositionedT
             character.object_key
         );
     }
-    eprintln!("P1D runs touching x-range; candidate reasons");
+    eprintln!("P1D runs touching x-range; candidate reasons and adjacent gaps");
     for (index, run) in runs
         .iter()
         .enumerate()
@@ -321,15 +321,33 @@ fn emit_p1d_diagnostic(page: u32, observed: &[ObservedChar], runs: &[PositionedT
         } else {
             covering.join(";")
         };
+        let previous_gap = runs[..index]
+            .iter()
+            .filter(|other| {
+                (other.bbox.y0 - run.bbox.y0).abs() < crate::hidden::OVERLAP_BASELINE_PT
+            })
+            .map(|other| run.bbox.x0 - other.bbox.x1)
+            .filter(|gap| *gap >= 0.0)
+            .min_by(f64::total_cmp);
+        let next_gap = runs[index + 1..]
+            .iter()
+            .filter(|other| {
+                (other.bbox.y0 - run.bbox.y0).abs() < crate::hidden::OVERLAP_BASELINE_PT
+            })
+            .map(|other| other.bbox.x0 - run.bbox.x1)
+            .filter(|gap| *gap >= 0.0)
+            .min_by(f64::total_cmp);
         eprintln!(
-            "RUN index={} id={} text={:?} box={:?} size={:.3} candidate={} reason={}",
+            "RUN index={} id={} text={:?} box={:?} size={:.3} candidate={} reason={} previous_gap={:?} next_gap={:?}",
             index,
             run.run_id,
             run.text,
             run.bbox,
             run.font_size_points,
             !covering.is_empty(),
-            reason
+            reason,
+            previous_gap,
+            next_gap
         );
     }
 }
@@ -385,6 +403,25 @@ fn verify_hidden_runs(
             return (runs, diagnostics);
         }
     };
+
+    if std::env::var_os("DH_P1D_DPI_SWEEP").is_some() && matches!(page_number, 1 | 3 | 5) {
+        for dpi in [200.0_f64, 300.0, 400.0] {
+            let sweep_width = ((page_box.x1 - page_box.x0) * dpi / 72.0).ceil() as u32;
+            let sweep_height = ((page_box.y1 - page_box.y0) * dpi / 72.0).ceil() as u32;
+            let Ok(sweep) = renderer.render_page(pdf_path, page_number, sweep_width, sweep_height)
+            else {
+                continue;
+            };
+            for run in runs.iter().filter(|run| run.text == "Value") {
+                if let Some(ratio) = crate::hidden::probe_whole_run(run, &sweep, page_box) {
+                    eprintln!(
+                        "P1D dpi_sweep page={page_number} dpi={dpi:.0} text=Value box={:?} ratio={ratio:.6}",
+                        run.bbox
+                    );
+                }
+            }
+        }
+    }
 
     let mut hidden = std::collections::HashSet::new();
     let mut diagnostics = Vec::new();
@@ -453,17 +490,15 @@ fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
         _ => false,
     };
 
-    (same_pdfium_object
-        || (first.object_key.is_none()
-            && next.object_key.is_none()
-            && first.font_name == next.font_name
-            && (first.font_size_points - next.font_size_points).abs() <= 0.25
-            && first.italic == next.italic
-            && first.bold == next.bold
-            && (first.angle_degrees - next.angle_degrees).abs() <= 1.0
-            && baseline_difference <= font_size.max(2.0)
-            && gap <= font_size * 0.5
-            && next.index == first.index + 1))
+    (same_pdfium_object || (first.object_key.is_none() && next.object_key.is_none()))
+        && first.font_name == next.font_name
+        && (first.font_size_points - next.font_size_points).abs() <= 0.25
+        && first.italic == next.italic
+        && first.bold == next.bold
+        && (first.angle_degrees - next.angle_degrees).abs() <= 1.0
+        && baseline_difference <= font_size.max(2.0)
+        && gap <= font_size * 0.5
+        && (same_pdfium_object || next.index == first.index + 1)
         && !is_whitespace
 }
 
@@ -626,7 +661,14 @@ mod tests {
     #[test]
     fn different_pdfium_objects_do_not_join_even_when_metrics_match() {
         let first = observed(10, Some("Value|object-a"), 1.0, 3.0);
-        let next = observed(11, Some("Value|object-b"), 3.0, 5.0);
+        let next = observed(11, Some("Value|object-b"), 4.1, 6.1);
         assert!(!same_run(&first, &next));
+    }
+
+    #[test]
+    fn same_pdfium_object_joins_across_a_1_1_point_gap() {
+        let first = observed(10, Some("Value|object-a"), 1.0, 3.0);
+        let next = observed(13, Some("Value|object-a"), 4.1, 6.1);
+        assert!(same_run(&first, &next));
     }
 }

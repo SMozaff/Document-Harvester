@@ -34,6 +34,7 @@ jobs:
         env:
           DH_PARSER_EVIDENCE_DIR: ${{ runner.temp }}/parser-evidence
           DH_P1D_DIAGNOSTIC: '1'
+          DH_P1D_DPI_SWEEP: '1'
           XDG_DATA_HOME: ${{ runner.temp }}/dh-data
         run: cargo test -p dh-part1 --test parser_evidence --locked -- --nocapture
       - name: Upload parser evidence

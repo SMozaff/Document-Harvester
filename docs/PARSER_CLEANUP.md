@@ -48,3 +48,16 @@ whole; an empty measurement is retained and diagnosed as unverified.
 `dh-part1::hidden` contains synthetic tests for a hidden run beside visible text, a fully covered fake-bold duplicate, and partial overlap. `dh-part1/tests/extraction.rs` contains strict acceptance coverage for pages 1, 3 and 5 of `PDF_tests/01.pdf`, including exact visible values, no `Value`/`lue` fragments, no controls or whitespace-only cells, Method/Unit separation, suspect Farsi warnings, and exactly four page-1 `Value` drops. `.github/workflows/parser-evidence.yml` runs the PDFium-dependent evidence test on Linux x64 and Windows x64 and uploads parser evidence artifacts.
 
 The checked-in page-1 baseline remains PDFium-derived regression evidence, not independent ground truth. On Linux ARM64 the repository currently lacks `vendor/pdfium/linux-arm64/libpdfium.so`, so live PDFium extraction/render acceptance is unverified locally. Synthetic hidden-probe tests and focused compilation/clippy run locally; the real-sample acceptance and ink-ratio tables require the designated CI workflow. No PDFium binary is committed by this stage.
+
+## P1f Stage A guard repair
+
+The P1d implementation initially let the owning-object branch bypass the
+existing style, baseline, gap and whitespace guards. P1f keeps the
+non-contiguous-index benefit of owning-object grouping while applying those
+guards to both object-owned and fallback joins. The index-continuity guard is
+still required only when an owning object is unavailable. This prevents an
+adjacent numeric value and a separate `Value` object from being fused while
+retaining joins within one object across a 1.1 pt gap. The evidence diagnostic
+now covers pages 1, 3 and 5 and can record whole-run ink ratios at 200, 300
+and 400 DPI; production hidden decisions remain at the unchanged 300 DPI,
+gray-128 and 3% thresholds.
