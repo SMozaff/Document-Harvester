@@ -37,6 +37,13 @@ jobs:
           DH_P1D_DPI_SWEEP: '1'
           XDG_DATA_HOME: ${{ runner.temp }}/dh-data
         run: cargo test -p dh-part1 --test parser_evidence --locked -- --nocapture
+      - name: Run strict sample acceptance
+        shell: bash
+        env:
+          DH_P1D_DIAGNOSTIC: '1'
+          DH_P1D_DPI_SWEEP: '1'
+          XDG_DATA_HOME: ${{ runner.temp }}/dh-data
+        run: cargo test -p dh-part1 --test extraction sample_pages_hidden_text_cleanup_acceptance --locked -- --nocapture
       - name: Upload parser evidence
         uses: actions/upload-artifact@v4
         with:
