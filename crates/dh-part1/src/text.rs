@@ -151,13 +151,15 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
 
         let mut runs = Vec::new();
         let mut current: Option<ObservedChar> = None;
+        let mut previous: Option<ObservedChar> = None;
         let mut group: Vec<ObservedChar> = Vec::new();
         for character in observed.iter().cloned() {
             let is_whitespace = character.text.chars().all(char::is_whitespace);
-            let can_join = current
+            let can_join = previous
                 .as_ref()
-                .is_some_and(|first| same_run(first, &character));
+                .is_some_and(|last| same_run(last, &character));
             if can_join {
+                previous = Some(character.clone());
                 group.push(character);
                 if is_whitespace {
                     if let Some(first) = current.take() {
@@ -165,6 +167,7 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                         runs.push(make_run(page_number, &group));
                         group.clear();
                     }
+                    previous = None;
                 }
                 continue;
             }
@@ -174,9 +177,11 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 runs.push(make_run(page_number, &group));
                 group.clear();
             }
+            previous = None;
             if is_whitespace {
                 runs.push(make_run(page_number, std::slice::from_ref(&character)));
             } else {
+                previous = Some(character.clone());
                 current = Some(character);
             }
         }
