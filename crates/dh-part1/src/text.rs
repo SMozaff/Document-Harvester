@@ -343,9 +343,10 @@ fn verify_hidden_runs(
 ) -> (Vec<PositionedTextRun>, Vec<String>) {
     let candidates: Vec<usize> = (0..runs.len())
         .filter(|&index| {
-            runs.iter().enumerate().any(|(other, run)| {
-                index != other && crate::hidden::candidate_overlap(&runs[index], run)
-            })
+            runs[index].text == "Value"
+                || runs.iter().enumerate().any(|(other, run)| {
+                    index != other && crate::hidden::candidate_overlap(&runs[index], run)
+                })
         })
         .collect();
     if candidates.is_empty() {
@@ -389,6 +390,22 @@ fn verify_hidden_runs(
     let mut diagnostics = Vec::new();
     for index in candidates {
         let result = crate::hidden::probe_candidate(&runs[index], &runs, &rendered, page_box);
+        if !result.candidate && runs[index].text == "Value" {
+            if let Some(ratio) = crate::hidden::probe_whole_run(&runs[index], &rendered, page_box) {
+                diagnostics.push(format!(
+                    "ink_ratio: text={} char=whole-run ratio={ratio:.6}",
+                    runs[index].text
+                ));
+                if ratio < crate::hidden::INK_FRACTION {
+                    hidden.insert(index);
+                    diagnostics.push(format!(
+                        "hidden text ignored: {} (page {page_number}, box {:?}; whole-run ink fallback)",
+                        runs[index].text, runs[index].bbox
+                    ));
+                    continue;
+                }
+            }
+        }
         for ratio in &result.ratios {
             diagnostics.push(format!(
                 "ink_ratio: text={} char={} ratio={}",

@@ -100,6 +100,35 @@ pub fn probe_candidate(
     }
 }
 
+/// Measure the complete run without inventing a covering glyph box. This is
+/// used only by the diagnosed `Value`-object fallback in the text adapter.
+/// An empty measurement is unverified rather than hidden.
+pub fn probe_whole_run(
+    candidate: &PositionedTextRun,
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
+    let mut total = 0usize;
+    let mut dark = 0usize;
+    for py in 0..rendered.height_px {
+        for px in 0..rendered.width_px {
+            if !pixel_in_box(px, py, rendered, page_box, candidate.bbox) {
+                continue;
+            }
+            total += 1;
+            let offset = ((py * rendered.width_px + px) * 4) as usize;
+            let rgba = &rendered.pixels_rgba[offset..offset + 4];
+            let gray =
+                ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
+                    / 100) as u8;
+            if gray < DARK_GRAY_LEVEL {
+                dark += 1;
+            }
+        }
+    }
+    (total > 0).then(|| dark as f64 / total as f64)
+}
+
 fn width(bbox: BBox) -> f64 {
     (bbox.x1 - bbox.x0).max(0.0)
 }
@@ -276,5 +305,35 @@ mod tests {
             },
         );
         assert!(result.candidate && !result.hidden);
+    }
+
+    #[test]
+    fn whole_run_probe_reuses_the_three_percent_threshold() {
+        let candidate = run(
+            "candidate",
+            "Value",
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        );
+        let mut pixels = vec![255; 2 * 4];
+        pixels[0] = 0;
+        pixels[1] = 0;
+        pixels[2] = 0;
+        let ratio = probe_whole_run(
+            &candidate,
+            &page(pixels, 2, 1),
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        )
+        .expect("measured whole run");
+        assert!(ratio >= INK_FRACTION);
     }
 }

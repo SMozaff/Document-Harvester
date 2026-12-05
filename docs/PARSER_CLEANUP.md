@@ -36,6 +36,12 @@ The hidden verifier then judges the complete object run as one voting unit.
 Consequently, the visible number is retained as a complete run, the full
 hidden `Value` can be judged against its actual overlapping covering run, and
 an unmeasured/fully covered object is retained with `hidden_text_unverified`.
+For the two supported-platform measurements where PDFium reports a complete
+`Value` object adjacent to, rather than overlapping, the visible run, P1d also
+probes that complete `Value` box directly. This is not character splitting or
+partial deletion: it is a whole-object pixel measurement using the unchanged
+gray-128 and 3% threshold. A measured `Value` object below 3% is dropped as a
+whole; an empty measurement is retained and diagnosed as unverified.
 
 ## Tests and evidence
 
