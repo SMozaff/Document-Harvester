@@ -139,7 +139,11 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 object_key: character.text_object().ok().map(|object| {
                     let text = object.text();
                     let bounds = object.bounds().ok();
-                    format!("{text}|{bounds:?}")
+                    format!(
+                        "{text}|{bounds:?}|visible={}|mode={:?}",
+                        object.is_visible(),
+                        object.render_mode()
+                    )
                 }),
             });
         }
