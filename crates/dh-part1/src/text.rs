@@ -136,13 +136,18 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 bold,
                 angle_degrees,
                 has_unicode_error,
+                object_key: character.text_object().ok().map(|object| {
+                    let text = object.text();
+                    let bounds = object.bounds().ok();
+                    format!("{text}|{bounds:?}")
+                }),
             });
         }
 
         let mut runs = Vec::new();
         let mut current: Option<ObservedChar> = None;
         let mut group: Vec<ObservedChar> = Vec::new();
-        for character in observed {
+        for character in observed.iter().cloned() {
             let is_whitespace = character.text.chars().all(char::is_whitespace);
             let can_join = current
                 .as_ref()
@@ -192,6 +197,7 @@ impl dh_ir::PageTextExtractor for PdfiumTextExtractor {
                 "{empty_control_run_count} empty runs dropped after control filtering"
             ));
         }
+        emit_p1d_diagnostic(page_number, &observed, &runs);
         let (runs, hidden_diagnostics) =
             verify_hidden_runs(pdf_path, page_number, page_box, runs, &self.library_path);
         diagnostics.extend(hidden_diagnostics);
@@ -263,6 +269,64 @@ struct ObservedChar {
     bold: bool,
     angle_degrees: f32,
     has_unicode_error: bool,
+    /// Stable within one PDFium text object. `PdfPageTextChar::index()` is a
+    /// text-page index, not a character offset within the owning object.
+    object_key: Option<String>,
+}
+
+fn emit_p1d_diagnostic(page: u32, observed: &[ObservedChar], runs: &[PositionedTextRun]) {
+    if std::env::var_os("DH_P1D_DIAGNOSTIC").is_none() || page != 1 {
+        return;
+    }
+    eprintln!("P1D page=1 x-range=235..280 observed characters");
+    for character in observed
+        .iter()
+        .filter(|character| character.bbox.x1 >= 235.0 && character.bbox.x0 <= 280.0)
+    {
+        eprintln!(
+            "CHAR index={} text={:?} box={:?} size={:.3} object={:?}",
+            character.index,
+            character.text,
+            character.bbox,
+            character.font_size_points,
+            character.object_key
+        );
+    }
+    eprintln!("P1D runs touching x-range; candidate reasons");
+    for (index, run) in runs
+        .iter()
+        .enumerate()
+        .filter(|(_, run)| run.bbox.x1 >= 235.0 && run.bbox.x0 <= 280.0)
+    {
+        let covering: Vec<_> = runs
+            .iter()
+            .enumerate()
+            .filter(|(other, other_run)| {
+                *other != index && crate::hidden::candidate_overlap(run, other_run)
+            })
+            .map(|(other, other_run)| {
+                format!(
+                    "{}:{:?}:box={:?}:reason=baseline_and_50pct_overlap",
+                    other, other_run.text, other_run.bbox
+                )
+            })
+            .collect();
+        let reason = if covering.is_empty() {
+            "no_same_baseline_50pct_covering_run".to_owned()
+        } else {
+            covering.join(";")
+        };
+        eprintln!(
+            "RUN index={} id={} text={:?} box={:?} size={:.3} candidate={} reason={}",
+            index,
+            run.run_id,
+            run.text,
+            run.bbox,
+            run.font_size_points,
+            !covering.is_empty(),
+            reason
+        );
+    }
 }
 
 fn verify_hidden_runs(
@@ -362,14 +426,22 @@ fn same_run(first: &ObservedChar, next: &ObservedChar) -> bool {
     let gap = next.bbox.x0 - first.bbox.x1;
     let is_whitespace = first.text.chars().all(char::is_whitespace);
 
-    first.font_name == next.font_name
-        && (first.font_size_points - next.font_size_points).abs() <= 0.25
-        && first.italic == next.italic
-        && first.bold == next.bold
-        && (first.angle_degrees - next.angle_degrees).abs() <= 1.0
-        && baseline_difference <= font_size.max(2.0)
-        && gap <= font_size * 0.5
-        && next.index == first.index + 1
+    let same_pdfium_object = match (&first.object_key, &next.object_key) {
+        (Some(first), Some(next)) => first == next,
+        _ => false,
+    };
+
+    (same_pdfium_object
+        || (first.object_key.is_none()
+            && next.object_key.is_none()
+            && first.font_name == next.font_name
+            && (first.font_size_points - next.font_size_points).abs() <= 0.25
+            && first.italic == next.italic
+            && first.bold == next.bold
+            && (first.angle_degrees - next.angle_degrees).abs() <= 1.0
+            && baseline_difference <= font_size.max(2.0)
+            && gap <= font_size * 0.5
+            && next.index == first.index + 1))
         && !is_whitespace
 }
 
@@ -499,5 +571,40 @@ mod tests {
         let mut empty_removed = 0;
         assert_eq!(filter_control_text("\u{1f}\u{1e}", &mut empty_removed), "");
         assert_eq!(empty_removed, 2);
+    }
+
+    fn observed(index: u32, object_key: Option<&str>, x0: f64, x1: f64) -> ObservedChar {
+        ObservedChar {
+            index,
+            text: "x".to_owned(),
+            bbox: BBox {
+                x0,
+                y0: 0.0,
+                x1,
+                y1: 10.0,
+            },
+            font_name: "font".to_owned(),
+            font_size_points: 10.0,
+            weight: String::new(),
+            italic: false,
+            bold: false,
+            angle_degrees: 0.0,
+            has_unicode_error: false,
+            object_key: object_key.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn same_pdfium_object_joins_non_contiguous_text_page_indices() {
+        let first = observed(10, Some("Value|object-a"), 1.0, 3.0);
+        let next = observed(13, Some("Value|object-a"), 3.0, 5.0);
+        assert!(same_run(&first, &next));
+    }
+
+    #[test]
+    fn different_pdfium_objects_do_not_join_even_when_metrics_match() {
+        let first = observed(10, Some("Value|object-a"), 1.0, 3.0);
+        let next = observed(11, Some("Value|object-b"), 3.0, 5.0);
+        assert!(!same_run(&first, &next));
     }
 }
