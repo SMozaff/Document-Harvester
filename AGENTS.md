@@ -14,6 +14,7 @@
 - Do only the current stage's tasks. Do not start later stages. OCR work is allowed only as defined in D24 (docs/DECISIONS.md) and only in its own stage.
 - Every stage adds automated tests. Data-integrity tests must check against an independent oracle, not the code under test.
 - Untested is not passed. Do not claim acceptance, accuracy, bake-off results or Definition of Done without recorded evidence. Stage S1 acceptance is the owner's to mark, not the agent's.
+- Never loosen, condition or skip an assertion to make a test or CI pass. If the code cannot meet an acceptance criterion, stop and report the failing cell, actual output and diagnosis. Changing an expected value or tolerance requires an owner decision recorded in `docs/DECISIONS.md`.
 - Definition of Done: builds on Linux and Windows CI, tests pass, docs updated (task status and evidence links in `docs/TEAM_IMPLEMENTATION_PLAN.md`), and the PR is open with a summary of evidence.
 
 ## Verify

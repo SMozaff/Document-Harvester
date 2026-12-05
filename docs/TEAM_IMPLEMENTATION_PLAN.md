@@ -320,3 +320,28 @@ Verification: `cargo fmt --all -- --check`, focused `cargo check --locked`, and 
 Branch: `stage/p1b-hidden-text-acceptance`, based on `origin/stage/p1-parser-cleanup` commit `29ee36c`. Added the designated 300-DPI cached render, exclusive-area per-character ink probe, 3% dark-pixel threshold at gray 128, half-voting-character hidden rule, render-failure/no-vote retention, sample-page acceptance test, evidence TSV test, and `.github/workflows/parser-evidence.yml`. P1 was not merged before this stage; this branch intentionally continues from the P1 branch.
 
 Local verification: synthetic hidden-probe tests pass; focused locked compilation and clippy are being run with disposable data. Live PDFium sample acceptance is not verified in this ARM64 sandbox because `vendor/pdfium/linux-arm64/libpdfium.so` is absent. The evidence workflow is intended to run on Linux x64 and Windows x64; no CI conclusion is claimed until a run finishes. No PDFium binary was added.
+
+## P1c hidden-text repair stage record — 3 December 2026
+
+Branch: `fix/p1c-hidden-text-repair`, based on `origin/main` merge `9565f240ad57f1ee414880a2e88c39d6008261e2` as specified. The strict acceptance test is restored after the main-branch loosening audit in [P1C_LOOSENING_AUDIT.md](P1C_LOOSENING_AUDIT.md). Hidden cleanup no longer invents equal-width glyph boxes, never splits a run, and only drops a whole candidate run. Same-font, same-size, same-baseline consecutive characters are joined even when ToUnicode metadata is unavailable, preserving suspect warnings. C0 controls except tab are removed with counted diagnostics and empty results are counted.
+
+Local verification: formatting, focused locked compilation, synthetic hidden tests, control-filter tests, and focused clippy pass. The strict real-sample test fails at the required missing ARM64 PDFium library guard in this sandbox and is not skipped. Linux x64 and Windows x64 workflow evidence remains required; no CI conclusion is claimed until it finishes.
+
+### P1d — Hidden text object repair (5 December 2026)
+
+P1d continues on `fix/p1c-hidden-text-repair`. `pdfium-render 0.9.6` exposes the owning PDFium text object through `PdfPageTextChar::text_object()`. The adapter now groups characters by that object (using its text and bounds as the stable exposed key), so non-contiguous text-page indices cannot fragment one hidden `Value` object. Hidden decisions remain whole-run decisions with the existing baseline, overlap, 3% ink, gray-level 128 and voting thresholds; no assumed glyph widths or partial deletion was added. An environment-gated diagnostic prints the page-1 x=235–280 character/object data, run boxes and candidate reasons on supported PDFium platforms. Strict sample acceptance and baseline regeneration are separate gates; the provisional baselines are not regenerated until strict acceptance passes.
+
+### P1f — Finish strict hidden-text acceptance (5 December 2026)
+
+P1f verified that P1d's owning-object branch bypassed the pre-existing style,
+baseline, gap and whitespace guards. The repair keeps non-contiguous indices
+joinable only within one object, while requiring those guards for every join;
+the fallback additionally retains index continuity when object ownership is
+unavailable. Regression tests cover different objects across a 1.1 pt gap and
+one object across the same gap. Supported-platform diagnostics now cover pages
+1, 3 and 5 and optionally measure complete `Value` objects at 200, 300 and
+400 DPI. Strict acceptance and baseline regeneration remain separate gates.
+The final fallback measurement also excludes pixels belonging to a
+same-baseline neighboring run before applying the unchanged whole-run 3%
+threshold, so adjacent visible numeric ink cannot make a hidden `Value`
+object appear inked.

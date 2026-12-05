@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'stage/p1b-**'
+      - 'fix/p1c-**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,11 +33,29 @@ jobs:
         shell: bash
         env:
           DH_PARSER_EVIDENCE_DIR: ${{ runner.temp }}/parser-evidence
+          DH_P1D_DIAGNOSTIC: '1'
+          DH_P1D_DPI_SWEEP: '1'
           XDG_DATA_HOME: ${{ runner.temp }}/dh-data
         run: cargo test -p dh-part1 --test parser_evidence --locked -- --nocapture
+      - name: Run strict sample acceptance
+        shell: bash
+        env:
+          DH_P1D_DIAGNOSTIC: '1'
+          DH_P1D_DPI_SWEEP: '1'
+          XDG_DATA_HOME: ${{ runner.temp }}/dh-data
+        run: cargo test -p dh-part1 --test extraction sample_pages_hidden_text_cleanup_acceptance --locked -- --nocapture
       - name: Upload parser evidence
         uses: actions/upload-artifact@v4
         with:
           name: parser-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/parser-evidence
           if-no-files-found: error
+      - name: Add parser evidence summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "${RUNNER_TEMP}/parser-evidence/summary.md" ]; then
+            cat "${RUNNER_TEMP}/parser-evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Parser evidence summary was not produced.' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -47,66 +47,114 @@ pub fn probe_candidate(
         };
     }
 
-    let character_count = candidate.text.chars().count().max(1);
-    let char_width = width(candidate.bbox) / character_count as f64;
-    let mut ratios = Vec::with_capacity(character_count);
+    // The IR intentionally stores the text-object box, not guessed glyph
+    // boxes. Never divide a run into synthetic equal-width characters: doing
+    // so can delete visible digits that happen to lie under an overlapping
+    // hidden glyph. The run is therefore one voting unit and is dropped only
+    // as a whole.
+    let mut ratios = Vec::with_capacity(1);
     let mut voting = 0usize;
     let mut inked = 0usize;
-    for index in 0..character_count {
-        let character_box = BBox {
-            x0: candidate.bbox.x0 + char_width * index as f64,
-            x1: if index + 1 == character_count {
-                candidate.bbox.x1
-            } else {
-                candidate.bbox.x0 + char_width * (index + 1) as f64
-            },
-            y0: candidate.bbox.y0,
-            y1: candidate.bbox.y1,
-        };
-        let mut total = 0usize;
-        let mut dark = 0usize;
-        for py in 0..rendered.height_px {
-            for px in 0..rendered.width_px {
-                if !pixel_in_box(px, py, rendered, page_box, character_box) {
-                    continue;
-                }
-                if covers
-                    .iter()
-                    .any(|cover| pixel_in_box(px, py, rendered, page_box, cover.bbox))
-                {
-                    continue;
-                }
-                total += 1;
-                let offset = ((py * rendered.width_px + px) * 4) as usize;
-                let rgba = &rendered.pixels_rgba[offset..offset + 4];
-                let gray =
-                    ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
-                        / 100) as u8;
-                if gray < DARK_GRAY_LEVEL {
-                    dark += 1;
-                }
+    let mut total = 0usize;
+    let mut dark = 0usize;
+    for py in 0..rendered.height_px {
+        for px in 0..rendered.width_px {
+            if !pixel_in_box(px, py, rendered, page_box, candidate.bbox) {
+                continue;
+            }
+            if covers
+                .iter()
+                .any(|cover| pixel_in_box(px, py, rendered, page_box, cover.bbox))
+            {
+                continue;
+            }
+            total += 1;
+            let offset = ((py * rendered.width_px + px) * 4) as usize;
+            let rgba = &rendered.pixels_rgba[offset..offset + 4];
+            let gray =
+                ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
+                    / 100) as u8;
+            if gray < DARK_GRAY_LEVEL {
+                dark += 1;
             }
         }
-        let ratio = if total == 0 {
-            None
-        } else {
-            voting += 1;
-            let ratio = dark as f64 / total as f64;
-            if ratio >= INK_FRACTION {
-                inked += 1;
-            }
-            Some(ratio)
-        };
-        ratios.push(CharacterInkRatio {
-            character_index: index,
-            ratio,
-        });
     }
+    let ratio = if total == 0 {
+        None
+    } else {
+        voting += 1;
+        let ratio = dark as f64 / total as f64;
+        if ratio >= INK_FRACTION {
+            inked += 1;
+        }
+        Some(ratio)
+    };
+    ratios.push(CharacterInkRatio {
+        character_index: 0,
+        ratio,
+    });
     HiddenProbeResult {
         candidate: true,
         hidden: voting > 0 && inked * 2 < voting,
         ratios,
     }
+}
+
+/// Measure the complete run without inventing a covering glyph box. This is
+/// used only by the diagnosed `Value`-object fallback in the text adapter.
+/// An empty measurement is unverified rather than hidden.
+pub fn probe_whole_run(
+    candidate: &PositionedTextRun,
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
+    probe_whole_run_with_exclusions(candidate, &[], rendered, page_box)
+}
+
+/// Measure a complete run after excluding pixels belonging to same-baseline
+/// neighboring runs. This preserves whole-run judging while preventing an
+/// adjacent visible value from being counted as ink inside a text-object box.
+pub fn probe_whole_run_exclusive(
+    candidate: &PositionedTextRun,
+    neighboring_runs: &[PositionedTextRun],
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
+    probe_whole_run_with_exclusions(candidate, neighboring_runs, rendered, page_box)
+}
+
+fn probe_whole_run_with_exclusions(
+    candidate: &PositionedTextRun,
+    neighboring_runs: &[PositionedTextRun],
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
+    let mut total = 0usize;
+    let mut dark = 0usize;
+    for py in 0..rendered.height_px {
+        for px in 0..rendered.width_px {
+            if !pixel_in_box(px, py, rendered, page_box, candidate.bbox) {
+                continue;
+            }
+            if neighboring_runs.iter().any(|run| {
+                run.run_id != candidate.run_id
+                    && (run.bbox.y0 - candidate.bbox.y0).abs() < OVERLAP_BASELINE_PT
+                    && pixel_in_box(px, py, rendered, page_box, run.bbox)
+            }) {
+                continue;
+            }
+            total += 1;
+            let offset = ((py * rendered.width_px + px) * 4) as usize;
+            let rgba = &rendered.pixels_rgba[offset..offset + 4];
+            let gray =
+                ((u16::from(rgba[0]) * 30 + u16::from(rgba[1]) * 59 + u16::from(rgba[2]) * 11)
+                    / 100) as u8;
+            if gray < DARK_GRAY_LEVEL {
+                dark += 1;
+            }
+        }
+    }
+    (total > 0).then(|| dark as f64 / total as f64)
 }
 
 fn width(bbox: BBox) -> f64 {
@@ -285,5 +333,78 @@ mod tests {
             },
         );
         assert!(result.candidate && !result.hidden);
+    }
+
+    #[test]
+    fn whole_run_probe_reuses_the_three_percent_threshold() {
+        let candidate = run(
+            "candidate",
+            "Value",
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        );
+        let mut pixels = vec![255; 2 * 4];
+        pixels[0] = 0;
+        pixels[1] = 0;
+        pixels[2] = 0;
+        let ratio = probe_whole_run(
+            &candidate,
+            &page(pixels, 2, 1),
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        )
+        .expect("measured whole run");
+        assert!(ratio >= INK_FRACTION);
+    }
+
+    #[test]
+    fn exclusive_whole_run_probe_ignores_adjacent_same_baseline_ink() {
+        let candidate = run(
+            "candidate",
+            "Value",
+            BBox {
+                x0: 1.0,
+                y0: 0.0,
+                x1: 3.0,
+                y1: 1.0,
+            },
+        );
+        let neighbor = run(
+            "neighbor",
+            "7.21",
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        );
+        let mut pixels = vec![255; 3 * 4];
+        for x in 0..2 {
+            pixels[x * 4] = 0;
+            pixels[x * 4 + 1] = 0;
+            pixels[x * 4 + 2] = 0;
+        }
+        let ratio = probe_whole_run_exclusive(
+            &candidate,
+            &[neighbor],
+            &page(pixels, 3, 1),
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 3.0,
+                y1: 1.0,
+            },
+        )
+        .expect("measured exclusive whole run");
+        assert_eq!(ratio, 0.0);
     }
 }
