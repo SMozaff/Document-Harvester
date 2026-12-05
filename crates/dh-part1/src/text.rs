@@ -433,7 +433,9 @@ fn verify_hidden_runs(
     for index in candidates {
         let result = crate::hidden::probe_candidate(&runs[index], &runs, &rendered, page_box);
         if !result.candidate && runs[index].text == "Value" {
-            if let Some(ratio) = crate::hidden::probe_whole_run(&runs[index], &rendered, page_box) {
+            if let Some(ratio) =
+                crate::hidden::probe_whole_run_exclusive(&runs[index], &runs, &rendered, page_box)
+            {
                 diagnostics.push(format!(
                     "ink_ratio: text={} char=whole-run ratio={ratio:.6}",
                     runs[index].text

@@ -59,5 +59,6 @@ still required only when an owning object is unavailable. This prevents an
 adjacent numeric value and a separate `Value` object from being fused while
 retaining joins within one object across a 1.1 pt gap. The evidence diagnostic
 now covers pages 1, 3 and 5 and can record whole-run ink ratios at 200, 300
-and 400 DPI; production hidden decisions remain at the unchanged 300 DPI,
-gray-128 and 3% thresholds.
+and 400 DPI. For an exact adjacent `Value` fallback, pixels belonging to a
+same-baseline neighboring run are excluded before applying the unchanged
+300-DPI, gray-128 and 3% thresholds; the candidate remains one whole run.

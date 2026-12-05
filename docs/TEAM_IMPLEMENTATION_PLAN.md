@@ -341,3 +341,7 @@ unavailable. Regression tests cover different objects across a 1.1 pt gap and
 one object across the same gap. Supported-platform diagnostics now cover pages
 1, 3 and 5 and optionally measure complete `Value` objects at 200, 300 and
 400 DPI. Strict acceptance and baseline regeneration remain separate gates.
+The final fallback measurement also excludes pixels belonging to a
+same-baseline neighboring run before applying the unchanged whole-run 3%
+threshold, so adjacent visible numeric ink cannot make a hidden `Value`
+object appear inked.

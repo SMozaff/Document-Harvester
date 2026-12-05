@@ -108,11 +108,39 @@ pub fn probe_whole_run(
     rendered: &RenderedPage,
     page_box: BBox,
 ) -> Option<f64> {
+    probe_whole_run_with_exclusions(candidate, &[], rendered, page_box)
+}
+
+/// Measure a complete run after excluding pixels belonging to same-baseline
+/// neighboring runs. This preserves whole-run judging while preventing an
+/// adjacent visible value from being counted as ink inside a text-object box.
+pub fn probe_whole_run_exclusive(
+    candidate: &PositionedTextRun,
+    neighboring_runs: &[PositionedTextRun],
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
+    probe_whole_run_with_exclusions(candidate, neighboring_runs, rendered, page_box)
+}
+
+fn probe_whole_run_with_exclusions(
+    candidate: &PositionedTextRun,
+    neighboring_runs: &[PositionedTextRun],
+    rendered: &RenderedPage,
+    page_box: BBox,
+) -> Option<f64> {
     let mut total = 0usize;
     let mut dark = 0usize;
     for py in 0..rendered.height_px {
         for px in 0..rendered.width_px {
             if !pixel_in_box(px, py, rendered, page_box, candidate.bbox) {
+                continue;
+            }
+            if neighboring_runs.iter().any(|run| {
+                run.run_id != candidate.run_id
+                    && (run.bbox.y0 - candidate.bbox.y0).abs() < OVERLAP_BASELINE_PT
+                    && pixel_in_box(px, py, rendered, page_box, run.bbox)
+            }) {
                 continue;
             }
             total += 1;
@@ -335,5 +363,48 @@ mod tests {
         )
         .expect("measured whole run");
         assert!(ratio >= INK_FRACTION);
+    }
+
+    #[test]
+    fn exclusive_whole_run_probe_ignores_adjacent_same_baseline_ink() {
+        let candidate = run(
+            "candidate",
+            "Value",
+            BBox {
+                x0: 1.0,
+                y0: 0.0,
+                x1: 3.0,
+                y1: 1.0,
+            },
+        );
+        let neighbor = run(
+            "neighbor",
+            "7.21",
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 1.0,
+            },
+        );
+        let mut pixels = vec![255; 3 * 4];
+        for x in 0..2 {
+            pixels[x * 4] = 0;
+            pixels[x * 4 + 1] = 0;
+            pixels[x * 4 + 2] = 0;
+        }
+        let ratio = probe_whole_run_exclusive(
+            &candidate,
+            &[neighbor],
+            &page(pixels, 3, 1),
+            BBox {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 3.0,
+                y1: 1.0,
+            },
+        )
+        .expect("measured exclusive whole run");
+        assert_eq!(ratio, 0.0);
     }
 }
