@@ -42,15 +42,8 @@ jobs:
         env:
           DH_P1D_DIAGNOSTIC: '1'
           DH_P1D_DPI_SWEEP: '1'
-          DH_UPDATE_EXTRACTION_BASELINE: '1'
           XDG_DATA_HOME: ${{ runner.temp }}/dh-data
         run: cargo test -p dh-part1 --test extraction sample_pages_hidden_text_cleanup_acceptance --locked -- --nocapture
-      - name: Upload regenerated baselines
-        uses: actions/upload-artifact@v4
-        with:
-          name: parser-baselines-${{ runner.os }}
-          path: tests/fixtures/baseline
-          if-no-files-found: error
       - name: Upload parser evidence
         uses: actions/upload-artifact@v4
         with:
